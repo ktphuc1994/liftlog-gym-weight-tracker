@@ -1,0 +1,33 @@
+{
+  "name": "@liftlog/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lift Log Fastify API.",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env --env-file=.env.development src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "jest --maxWorkers=50%",
+    "test:coverage": "jest --coverage --maxWorkers=50%",
+    "test:ci": "jest --ci --coverage"
+  },
+  "dependencies": {
+    "fastify": "^5.12.8",
+    "pino": "^10.4.0"
+  },
+  "devDependencies": {
+    "@swc/core": "^1.16.30",
+    "@swc/jest": "^0.2.39",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^24.19.5",
+    "jest": "^30.5.2",
+    "pino-pretty": "^13.2.0",
+    "tsx": "^4.23.15"
+  }
+}

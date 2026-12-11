@@ -1,0 +1,180 @@
+# API pipeline: check -> image (GHCR) -> cleanup / deploy / smoke (disabled placeholders).
+#
+# Required secrets (Settings > Secrets and variables > Actions), only for the deploy job once enabled:
+#   VPS_HOST         VPS hostname or IP
+#   VPS_USER         SSH user on the VPS
+#   VPS_SSH_KEY      private SSH key of that user (never commit it)
+# The GHCR push and the cleanup job use the built-in GITHUB_TOKEN (permission `packages: write`).
+# The image ghcr.io/ktphuc1994/liftlog-api is a public package, so the VPS pulls it without a token.
+#
+# GHCR storage and bandwidth are free today per GitHub docs, with at least one month's notice
+# before any change. The cleanup job keeps retention small once it is enabled.
+name: api
+
+on:
+  push:
+    branches: [main]
+    paths: &api-paths
+      - 'apps/api/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - '.nvmrc'
+      - 'tsconfig.base.json'
+      - 'eslint.config.mjs'
+      - '.prettierrc.json'
+      - '.dockerignore'
+      - '.github/workflows/api.yml'
+  pull_request:
+    paths: *api-paths
+  workflow_dispatch:
+
+# One run per ref. Pull request runs are cancelled by a newer push; runs on main are queued so an
+# image push or a deploy is never cancelled half way.
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_NAME: ghcr.io/ktphuc1994/liftlog-api
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      JEST_CACHE_DIR: ${{ github.workspace }}/.cache/jest-api
+    steps:
+      - uses: actions/checkout@v6
+
+      # No `version` input: pnpm/action-setup reads `packageManager` (pnpm@12.29.0) from package.json.
+      # It must run before setup-node so `cache: pnpm` can find the pnpm binary.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Jest cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.JEST_CACHE_DIR }}
+          key: jest-api-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/api/jest.config.cjs') }}
+          restore-keys: jest-api-${{ runner.os }}-
+
+      - run: pnpm install --frozen-lockfile
+
+      # The Dockerfile copies pnpm from ghcr.io/pnpm/pnpm:<version>; keep it equal to `packageManager`.
+      - name: Dockerfile pnpm version matches packageManager
+        run: |
+          expected="$(node -p "require('./package.json').packageManager.replace('pnpm@', '')")"
+          actual="$(grep -oE 'ghcr\.io/pnpm/pnpm:[0-9][^ ]*' apps/api/Dockerfile | head -n 1 | cut -d: -f2)"
+          echo "packageManager pnpm: ${expected}, Dockerfile pnpm image: ${actual}"
+          if [ -z "${actual}" ] || [ "${expected}" != "${actual}" ]; then
+            echo "::error file=apps/api/Dockerfile::pnpm image tag (${actual}) must equal packageManager (${expected})"
+            exit 1
+          fi
+
+      - run: pnpm --filter @liftlog/api lint
+      - run: pnpm --filter @liftlog/api typecheck
+      - run: pnpm --filter @liftlog/api test:ci --cacheDirectory="$JEST_CACHE_DIR"
+      - run: pnpm --filter @liftlog/api build
+
+  image:
+    # Build and push only for a push to main; pull requests only run `check`.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha,format=short
+            type=raw,value=latest
+
+      # The cold build takes ~10 min and the BuildKit cache mount does not persist on fresh runners,
+      # so layers are cached in the GitHub Actions cache (type=gha).
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Disabled until the first real deploy (dev decision). Remove `if: false` to enable.
+  cleanup:
+    if: false
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      # Keeps the 5 newest versions of the container package. Check the action README for how it
+      # treats untagged manifest layers of multi-arch images before enabling.
+      - uses: actions/delete-package-versions@v5
+        with:
+          package-name: liftlog-api
+          package-type: container
+          min-versions-to-keep: 5
+
+  # TODO: placeholder, disabled until the VPS is ready. Remove `if: false` and fill the path.
+  deploy:
+    if: false
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    environment:
+      name: production
+      url: https://liftlog-api.khucthienphuc.name.vn
+    steps:
+      - name: Deploy over SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          echo "TODO: enable the steps below once the VPS and secrets exist."
+          # install -m 600 /dev/null ~/.ssh_key && printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh_key
+          # ssh -i ~/.ssh_key -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" \
+          #   'cd <path-to-apps/api-on-vps> && docker compose pull && docker compose up -d'
+
+  # TODO: placeholder, disabled like `deploy` until the first deploy.
+  smoke:
+    if: false
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Health check
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS https://liftlog-api.khucthienphuc.name.vn/health; then exit 0; fi
+            echo "attempt ${attempt} failed, retrying in 10s"
+            sleep 10
+          done
+          exit 1

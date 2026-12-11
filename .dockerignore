@@ -1,0 +1,22 @@
+# Docker build context is the repo root (see apps/api/Dockerfile).
+# The API image is public: never let env files, secrets or VCS data into the context.
+
+**/node_modules
+**/dist
+**/coverage
+.git
+.github
+docs
+apps/mobile
+
+# Env files (only .env.example may enter the context)
+**/.env
+**/.env.*
+!**/.env.example
+
+# IDE / OS files
+.idea
+.vscode
+.DS_Store
+Thumbs.db
+*.log

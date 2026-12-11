@@ -1,0 +1,100 @@
+# Mobile pipeline: check on every relevant change; EAS build and submit only by hand.
+#
+# Required secrets (Settings > Secrets and variables > Actions), only for build-and-submit once enabled:
+#   EXPO_TOKEN                  Expo access token (expo.dev > Account settings > Access tokens)
+#   GOOGLE_SERVICE_ACCOUNT_JSON Google Play service account JSON, written to a temp file that
+#                               eas.json `submit.production.android.serviceAccountKeyPath` points at
+name: mobile
+
+on:
+  push:
+    branches: [main]
+    paths: &mobile-paths
+      - 'apps/mobile/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - '.nvmrc'
+      - 'tsconfig.base.json'
+      - 'eslint.config.mjs'
+      - '.prettierrc.json'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    paths: *mobile-paths
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      JEST_CACHE_DIR: ${{ github.workspace }}/.cache/jest-mobile
+    steps:
+      - uses: actions/checkout@v6
+
+      # No `version` input: pnpm/action-setup reads `packageManager` (pnpm@12.29.0) from package.json.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Jest cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.JEST_CACHE_DIR }}
+          key: jest-mobile-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/jest.config.js') }}
+          restore-keys: jest-mobile-${{ runner.os }}-
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @liftlog/mobile lint
+      - run: pnpm --filter @liftlog/mobile typecheck
+      - run: pnpm --filter @liftlog/mobile test:ci --cacheDirectory="$JEST_CACHE_DIR"
+
+  # TODO: placeholder. Manual only (workflow_dispatch); real build and submit need EXPO_TOKEN, the
+  # Google Play service account and a first manual upload to Play Console (see the EAS runbook).
+  build-and-submit:
+    if: github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - uses: expo/expo-github-action@v9
+        with:
+          eas-version: 28.2.0
+          packager: npm
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+
+      - name: Build and submit (TODO)
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          echo "TODO: enable the commands below once EXPO_TOKEN and the Play service account exist."
+          # eas build --platform android --profile production --non-interactive --wait
+          # printf '%s' "$GOOGLE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/play-service-account.json"
+          # (point eas.json submit.production.android.serviceAccountKeyPath at this file)
+          # eas submit --platform android --profile production --latest

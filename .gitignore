@@ -2,6 +2,7 @@
 node_modules/
 dist/
 coverage/
+.cache/
 *.tsbuildinfo
 
 # Environment files (only .env.example is tracked)

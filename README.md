@@ -31,6 +31,19 @@ pnpm format             # prettier --write .
 pnpm format:check       # prettier --check .
 ```
 
+## Mobile: dev client vs Expo Go
+
+`apps/mobile` has `expo-dev-client` installed.
+
+```sh
+pnpm --filter @liftlog/mobile start:dev-client   # expo start --dev-client (development build)
+pnpm --filter @liftlog/mobile start:go           # expo start --go (Expo Go)
+```
+
+- Dev client: build the APK once with `eas build -p android --profile development`, install it, then start Metro with `start:dev-client`. Rebuild it when native dependencies change.
+- Expo Go: convenient while the app has no custom native code.
+- `EXPO_PUBLIC_API_URL` is in `apps/mobile/.env.example` (placeholder, not wired yet).
+
 ## Production API
 
 Base URL `https://liftlog-api.khucthienphuc.name.vn`, health check at `/health`.

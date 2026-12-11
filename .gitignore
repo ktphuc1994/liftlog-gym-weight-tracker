@@ -39,3 +39,8 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 *.swp
+
+# Expo template extras
+.kotlin/
+.metro-health-check*
+*.pem

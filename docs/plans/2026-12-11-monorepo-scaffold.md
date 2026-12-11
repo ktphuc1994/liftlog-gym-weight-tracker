@@ -360,17 +360,27 @@ Fastify's built-in pino is configured, no other logger is added.
 **Done when:** AC-6 and AC-11 hold.
 
 ### Phase 5 — GitHub Actions placeholders
-**Status:** Approved
-- [ ] `.github/workflows/api.yml` as in Design: `check`, `image` (GHCR `ghcr.io/ktphuc1994/liftlog-api`), `cleanup` (`actions/delete-package-versions`, keep last 5, `if: false` until the first real deploy), `deploy` TODO with `if: false`, `smoke` placeholder (`curl -fsS https://liftlog-api.khucthienphuc.name.vn/health`) with `if: false` until the first deploy. Include pnpm store cache and Jest cache steps; `pnpm/action-setup` reads `packageManager`.
-- [ ] `.github/workflows/mobile.yml` as in Design (check on paths with pnpm store + Jest cache; `workflow_dispatch` build/submit TODO).
-- [ ] Use only actions pinned to a major version; the implementer checks the current major of each action (`actions/checkout`, `actions/setup-node`, `actions/cache`, `pnpm/action-setup`, `docker/*`, `actions/delete-package-versions`, `expo/expo-github-action`) at implementation time, confirms pnpm 12 support in `pnpm/action-setup`, and records them.
-- [ ] Comment block at the top of each workflow listing required secrets: api: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (GHCR push and cleanup use `GITHUB_TOKEN`; the package is public, the VPS needs no registry token); mobile: `EXPO_TOKEN`, `GOOGLE_SERVICE_ACCOUNT_JSON`. In `api.yml` also a comment: GHCR storage and bandwidth are free today per GitHub docs, with at least one month's notice before any change; cleanup keeps retention small once enabled.
+**Status:** Implemented
+**Note:** committed before review (890c995, dev decision 2026-12-11) so the workflows can run on GitHub; the real CI run, verify and review are pending the dev's push.
+- [x] `.github/workflows/api.yml` as in Design: `check`, `image` (GHCR `ghcr.io/ktphuc1994/liftlog-api`), `cleanup` (`actions/delete-package-versions`, keep last 5, `if: false` until the first real deploy), `deploy` TODO with `if: false`, `smoke` placeholder (`curl -fsS https://liftlog-api.khucthienphuc.name.vn/health`) with `if: false` until the first deploy. Include pnpm store cache and Jest cache steps; `pnpm/action-setup` reads `packageManager`.
+- [x] `.github/workflows/mobile.yml` as in Design (check on paths with pnpm store + Jest cache; `workflow_dispatch` build/submit TODO).
+- [x] Use only actions pinned to a major version; the implementer checks the current major of each action (`actions/checkout`, `actions/setup-node`, `actions/cache`, `pnpm/action-setup`, `docker/*`, `actions/delete-package-versions`, `expo/expo-github-action`) at implementation time, confirms pnpm 12 support in `pnpm/action-setup`, and records them.
+- [x] Comment block at the top of each workflow listing required secrets: api: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (GHCR push and cleanup use `GITHUB_TOKEN`; the package is public, the VPS needs no registry token); mobile: `EXPO_TOKEN`, `GOOGLE_SERVICE_ACCOUNT_JSON`. In `api.yml` also a comment: GHCR storage and bandwidth are free today per GitHub docs, with at least one month's notice before any change; cleanup keeps retention small once enabled.
 - [ ] **Verify:** no YAML/workflow linter is part of the project (adding one is out of scope), so syntax and path filters are a manual review against AC-7; real run only after the dev pushes a branch: `gh run list --workflow api.yml` / `mobile.yml` show the expected trigger behaviour (BLOCKED until the dev pushes; then PASS/FAIL from the run).
+**Implementation notes (2026-12-11):**
+- Action majors (verified with `git ls-remote --tags`, latest `vN` tag): `actions/checkout@v6` (v7 also exists), `pnpm/action-setup@v6` (README: latest major supports pnpm 12, reads `packageManager` when `version` is omitted), `actions/setup-node@v6`, `actions/cache@v5`, `docker/setup-buildx-action@v4`, `docker/login-action@v4`, `docker/metadata-action@v6`, `docker/build-push-action@v7`, `actions/delete-package-versions@v5` (`package-type: container`), `expo/expo-github-action@v9` (`packager: npm` because the default is yarn). `checkout@v7`, `setup-node@v7` and `cache@v6` exist but were not adopted: their release notes were not read; v6/v6/v5 are the majors the actions' own docs show.
+- Deviation 1 (reviewer recommendation from Phase 4): `image` uses `docker/setup-buildx-action` + `docker/build-push-action` with `cache-from: type=gha` / `cache-to: type=gha,mode=max`, because the cold build takes ~10 min and the BuildKit cache mount does not persist on fresh runners.
+- Deviation 2 (reviewer recommendation from Phase 4): `check` has a step failing when the `ghcr.io/pnpm/pnpm:<version>` tag in `apps/api/Dockerfile` differs from `packageManager` (run locally: both `12.29.0`).
+- Jest cache: `actions/cache` on `.cache/jest-<app>` (key: OS + lockfile + Jest config hash), directory passed with `test:ci --cacheDirectory=...`.
+- Both workflows use a YAML anchor/alias for the shared `paths` list (supported by GitHub Actions since 2025-09); expand it if the dev prefers no anchors.
+- `permissions: contents: read` at workflow level; `image` adds `packages: write`; `cleanup` has `packages: write` only; `smoke` has `permissions: {}`. Concurrency: `api-<ref>` / `mobile-<ref>`, cancel only for pull requests.
+- Checks: js-yaml 4.3.3 (already in node_modules, read-only) parsed both files (jobs api: check, image, cleanup, deploy, smoke; mobile: check, build-and-submit); `pnpm -r lint`, `pnpm -r test`, `pnpm typecheck`, `pnpm format:check` pass. AC-7 manual review: each workflow's `paths` lists its app folder, the root config files and its own workflow file only. Real run: BLOCKED until the dev pushes.
 **Done when:** both workflows exist, trigger only on their paths, and the check jobs pass on GitHub after the dev's push (AC-7).
 
 ### Phase 6 — Project CLAUDE.md
-**Status:** Approved
-- [ ] Create root `CLAUDE.md` (English) with these sections, using the commands and versions actually produced by Phases 1-5:
+**Status:** Done
+**Verified:** 2026-12-11 9cf795c3805eb86dfb0ffe3218efc8f315ba9dbbb8c053beab2454878f532499 exclude=docs/plans/2026-12-11-monorepo-scaffold.md
+- [x] Create root `CLAUDE.md` (English) with these sections, using the commands and versions actually produced by Phases 1-5:
   1. **Overview**: Lift Log, Android app (Play Store name "Lift Log", package `com.khucthienphuc.liftlog`) to record weight lifted per gym machine; personal project.
   2. **Repo layout**: root files, `apps/api`, `apps/mobile`, `docs/plans/`, `docs/adr/`, `.github/workflows/`.
   3. **Commands**: install (`pnpm install`), per app dev (`pnpm --filter @liftlog/api dev`, `pnpm --filter @liftlog/mobile start`, plus the dev-client and Expo Go scripts chosen in Phase 3), lint, typecheck, test (`test`, `test:coverage`, `test:ci`), build (root and filtered forms), format; mobile checks (`npx expo-doctor`, `npx expo export --platform android`); Docker commands (marked "ask the dev first"; `docker compose config` is read-only).
@@ -384,7 +394,11 @@ Fastify's built-in pino is configured, no other logger is added.
   11. **Docs**: `docs/` (plans in `docs/plans/`, ADRs in `docs/adr/`).
   12. **Skills per framework**: none installed in `.ai/skills/` yet (note as a gap for Fastify 5, Expo SDK 58 and Jest 30).
   13. **Domain glossary (TBD, to be confirmed by the dev)**: machine, exercise, set, rep, weight, unit (kg / lb), each marked "TBD", no business rules.
-- [ ] **Verify:** `pnpm format:check` passes (CLAUDE.md included or ignored consistently); every command listed in CLAUDE.md exists in a `package.json` script or is an `npx`/`docker` command used in this plan (manual cross-check listed in the report).
+- [x] **Verify:** `pnpm format:check` passes (CLAUDE.md included or ignored consistently); every command listed in CLAUDE.md exists in a `package.json` script or is an `npx`/`docker` command used in this plan (manual cross-check listed in the report).
+**Implementation notes (2026-12-11):**
+- CLAUDE.md is Prettier-formatted (not ignored); `pnpm format:check` passes. Sections: items 1-2 and 12 are folded into the intro/layout/Docs sections, Remote test (QAT/UAT) is its own section (template name) instead of inside Environments.
+- Facts taken from the repo, not the plan: `start:dev-client` / `start:go`; tracked `apps/api/.env.development`; pnpm settings and `allowBuilds` in `pnpm-workspace.yaml` (no `.npmrc`); pnpm binary copied from `ghcr.io/pnpm/pnpm` in Docker; Jest cache dir set in CI via `--cacheDirectory=.cache/jest-<app>`; `pino ^10.4.0` is a direct API dependency; only the API has a `build` script.
+- Checked: every script in CLAUDE.md exists in the three package.json files; `pnpm lint`, `pnpm typecheck`, `pnpm test` (api 4 suites, mobile 2 suites) pass; referenced files exist.
 **Done when:** CLAUDE.md exists with all 13 sections and its commands match the repo.
 
 ## Dev runbook: EAS and Google Play first-time setup

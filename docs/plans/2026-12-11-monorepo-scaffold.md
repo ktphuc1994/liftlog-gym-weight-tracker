@@ -1,6 +1,6 @@
 # Lift Log monorepo scaffold (pnpm workspace: Fastify API + Expo mobile)
 
-- **Status:** Approved
+- **Status:** Done
 - **Date:** 2026-12-11 (updated 2026-12-11 with dev decisions: GHCR (public), ESLint 9, Jest in both apps, ESM build + CJS tests for the API, pnpm 12, pino logging, nginx-proxy-manager, PostgreSQL placeholder, EAS runbook; then expo-dev-client, API domain `liftlog-api.khucthienphuc.name.vn`, central logs via Loki outside the repo)
 - **Scope:** Scaffold a pnpm workspace monorepo with a Fastify TypeScript API (`/health` only, structured pino logging, Dockerised for a VPS behind nginx-proxy-manager) and an Expo TypeScript mobile app (Welcome screen only, EAS profiles), shared lint/format/test tooling, placeholder CI workflows and a project CLAUDE.md.
 - **Repo:** `D:\my-projects\fastify-react-native-liftlog-gym-weight-tracker` (remote `git@github.com:ktphuc1994/liftlog-gym-weight-tracker.git`, branch `main`)
@@ -360,13 +360,14 @@ Fastify's built-in pino is configured, no other logger is added.
 **Done when:** AC-6 and AC-11 hold.
 
 ### Phase 5 — GitHub Actions placeholders
-**Status:** Implemented
-**Note:** committed before review (890c995, dev decision 2026-12-11) so the workflows can run on GitHub; the real CI run, verify and review are pending the dev's push.
+**Status:** Done
+**Verified:** 2026-12-11 c6cea154550beead5ac4643070b7914c651152b11627b8af4825f46fb9791747 exclude=docs/plans/2026-12-11-monorepo-scaffold.md; runs https://github.com/ktphuc1994/liftlog-gym-weight-tracker/actions/runs/48760678420 (api), https://github.com/ktphuc1994/liftlog-gym-weight-tracker/actions/runs/48760678362 (mobile); AC-7 single-app trigger not observed (both ran on shared-file PR), verified by review+parse only
+**Note:** committed before review (890c995, dev decision 2026-12-11) so the workflows could run on GitHub; verified from the PR #1 CI runs.
 - [x] `.github/workflows/api.yml` as in Design: `check`, `image` (GHCR `ghcr.io/ktphuc1994/liftlog-api`), `cleanup` (`actions/delete-package-versions`, keep last 5, `if: false` until the first real deploy), `deploy` TODO with `if: false`, `smoke` placeholder (`curl -fsS https://liftlog-api.khucthienphuc.name.vn/health`) with `if: false` until the first deploy. Include pnpm store cache and Jest cache steps; `pnpm/action-setup` reads `packageManager`.
 - [x] `.github/workflows/mobile.yml` as in Design (check on paths with pnpm store + Jest cache; `workflow_dispatch` build/submit TODO).
 - [x] Use only actions pinned to a major version; the implementer checks the current major of each action (`actions/checkout`, `actions/setup-node`, `actions/cache`, `pnpm/action-setup`, `docker/*`, `actions/delete-package-versions`, `expo/expo-github-action`) at implementation time, confirms pnpm 12 support in `pnpm/action-setup`, and records them.
 - [x] Comment block at the top of each workflow listing required secrets: api: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (GHCR push and cleanup use `GITHUB_TOKEN`; the package is public, the VPS needs no registry token); mobile: `EXPO_TOKEN`, `GOOGLE_SERVICE_ACCOUNT_JSON`. In `api.yml` also a comment: GHCR storage and bandwidth are free today per GitHub docs, with at least one month's notice before any change; cleanup keeps retention small once enabled.
-- [ ] **Verify:** no YAML/workflow linter is part of the project (adding one is out of scope), so syntax and path filters are a manual review against AC-7; real run only after the dev pushes a branch: `gh run list --workflow api.yml` / `mobile.yml` show the expected trigger behaviour (BLOCKED until the dev pushes; then PASS/FAIL from the run).
+- [x] **Verify:** no YAML/workflow linter is part of the project (adding one is out of scope), so syntax and path filters are a manual review against AC-7; real run only after the dev pushes a branch: `gh run list --workflow api.yml` / `mobile.yml` show the expected trigger behaviour (BLOCKED until the dev pushes; then PASS/FAIL from the run).
 **Implementation notes (2026-12-11):**
 - Action majors (verified with `git ls-remote --tags`, latest `vN` tag): `actions/checkout@v6` (v7 also exists), `pnpm/action-setup@v6` (README: latest major supports pnpm 12, reads `packageManager` when `version` is omitted), `actions/setup-node@v6`, `actions/cache@v5`, `docker/setup-buildx-action@v4`, `docker/login-action@v4`, `docker/metadata-action@v6`, `docker/build-push-action@v7`, `actions/delete-package-versions@v5` (`package-type: container`), `expo/expo-github-action@v9` (`packager: npm` because the default is yarn). `checkout@v7`, `setup-node@v7` and `cache@v6` exist but were not adopted: their release notes were not read; v6/v6/v5 are the majors the actions' own docs show.
 - Deviation 1 (reviewer recommendation from Phase 4): `image` uses `docker/setup-buildx-action` + `docker/build-push-action` with `cache-from: type=gha` / `cache-to: type=gha,mode=max`, because the cold build takes ~10 min and the BuildKit cache mount does not persist on fresh runners.

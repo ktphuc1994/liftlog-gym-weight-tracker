@@ -48,6 +48,25 @@ pnpm --filter @liftlog/mobile start:go           # expo start --go (Expo Go)
 
 Base URL `https://liftlog-api.khucthienphuc.name.vn`, health check at `/health`.
 
+## API: Docker and VPS deploy
+
+The API ships as a public image `ghcr.io/ktphuc1994/liftlog-api` (no secrets inside; config only from env). The build context is the repo root.
+
+```sh
+docker build -f apps/api/Dockerfile -t liftlog-api:local .   # from the repo root
+docker compose -f apps/api/docker-compose.yml config         # render and check the compose file
+```
+
+On the VPS (details in the header of `apps/api/docker-compose.yml`):
+
+1. `cp .env.example .env` next to the compose file and edit it.
+2. The external nginx-proxy-manager network must exist (`docker network create proxy` if missing; the name comes from `PROXY_NETWORK`, default `proxy`).
+3. `docker compose pull && docker compose up -d`.
+4. In nginx-proxy-manager add a proxy host for `liftlog-api.khucthienphuc.name.vn` forwarding to `liftlog-api:3000`, with a Let's Encrypt certificate, Force SSL and the `X-Request-Id` / `X-Forwarded-*` headers.
+5. Check `https://liftlog-api.khucthienphuc.name.vn/health`.
+
+The container publishes no host port and carries the labels `logging=loki` and `service=liftlog-api` for the central Loki stack (managed outside this repo); Docker `json-file` logs are rotated (10m x 5).
+
 ## More
 
 See [CLAUDE.md](CLAUDE.md) (project rules, added in the scaffold plan) and [docs/](docs/).

@@ -1,0 +1,91 @@
+# Lift Log API on the VPS (Docker Compose).
+#
+# Public URL: https://liftlog-api.khucthienphuc.name.vn   (health: /health)
+# Image: ghcr.io/ktphuc1994/liftlog-api (public on GHCR, so no `docker login` is needed).
+#
+# Usage on the VPS (run from the folder holding this file):
+#   1. cp .env.example .env            # then edit values; never commit .env
+#   2. Make sure the nginx-proxy-manager (NPM) network exists:
+#        docker network ls              # name must match PROXY_NETWORK (default: proxy)
+#        docker network create proxy    # only if it is missing
+#   3. docker compose pull && docker compose up -d
+#
+# nginx-proxy-manager (runs outside this repo) proxy host for this API:
+#   - Domain Names:        liftlog-api.khucthienphuc.name.vn  (DNS A record -> VPS IP)
+#   - Forward Hostname/IP: liftlog-api   Forward Port: 3000   Scheme: http
+#   - SSL tab:             Let's Encrypt certificate + Force SSL
+#   - Advanced (custom Nginx config) so the API sees the real client and a request id:
+#       proxy_set_header X-Request-Id       $request_id;
+#       proxy_set_header X-Forwarded-For    $proxy_add_x_forwarded_for;
+#       proxy_set_header X-Forwarded-Proto  $scheme;
+#       proxy_set_header X-Forwarded-Host   $host;
+#
+# Logs: the `logging=loki` label below is read by the Grafana Alloy / Loki stack that runs
+# outside this repo; keep the label or central log collection silently stops. json-file keeps a
+# rotated local copy on the VPS.
+#
+# Local test of the image only: build it, enable the commented `ports` line (never on the VPS),
+# then `API_IMAGE=liftlog-api:local docker compose up -d`.
+
+services:
+  api:
+    image: ${API_IMAGE:-ghcr.io/ktphuc1994/liftlog-api:latest}
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    container_name: liftlog-api
+    restart: unless-stopped
+    env_file: .env
+    # Reachable only from the proxy network (NPM forwards to liftlog-api:3000); no host port.
+    expose:
+      - '3000'
+    # ports:
+    #   - '127.0.0.1:${PORT:-3000}:3000' # local testing only, never enable on the VPS
+    networks:
+      - proxy
+      - internal
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+    labels:
+      logging: 'loki'
+      service: 'liftlog-api'
+    # depends_on:
+    #   postgres:
+    #     condition: service_healthy
+
+  # PostgreSQL placeholder (no database in the scaffold yet). Uncomment with the DB plan.
+  # postgres:
+  #   image: postgres # TODO pin the major version in the DB plan
+  #   container_name: liftlog-postgres
+  #   restart: unless-stopped
+  #   env_file: .env # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+  #   volumes:
+  #     - pgdata:/var/lib/postgresql/data
+  #   healthcheck:
+  #     test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER}']
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #   networks:
+  #     - internal # never on the proxy network, no published ports
+  #   logging:
+  #     driver: json-file
+  #     options:
+  #       max-size: '10m'
+  #       max-file: '5'
+
+networks:
+  # Shared with nginx-proxy-manager; created outside this project.
+  proxy:
+    name: ${PROXY_NETWORK:-proxy}
+    external: true
+  # Private network for the API and the future database. Note: `internal: true` blocks outbound
+  # internet access from it, which is fine because the api service is also on `proxy`.
+  internal:
+    internal: true
+
+# volumes:
+#   pgdata:

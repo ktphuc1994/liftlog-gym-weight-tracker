@@ -63,7 +63,8 @@ jobs:
   # TODO: placeholder. Manual only (workflow_dispatch); real build and submit need EXPO_TOKEN, the
   # Google Play service account and a first manual upload to Play Console (see the EAS runbook).
   build-and-submit:
-    if: github.event_name == 'workflow_dispatch'
+    # Disabled until EXPO_TOKEN and the Play service account secrets exist: remove 'false && ' to enable.
+    if: false && github.event_name == 'workflow_dispatch'
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 60

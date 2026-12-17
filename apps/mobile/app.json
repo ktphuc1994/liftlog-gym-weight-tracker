@@ -21,6 +21,12 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "68e927c1-347c-4ab3-a35d-57d8a3cc4c14"
+      }
+    },
+    "owner": "ktphuc1994"
   }
 }

@@ -17,6 +17,9 @@ apps/mobile/android/
 apps/mobile/ios/
 *.jks
 *.keystore
+# EAS local credentials (credentials.json holds keystore passwords)
+credentials.json
+credentials/
 google-services*.json
 GoogleService-Info.plist
 *service-account*.json

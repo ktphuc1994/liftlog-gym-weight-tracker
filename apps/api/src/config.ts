@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** Pino levels accepted for `LOG_LEVEL`. */
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -22,44 +24,32 @@ export const DEFAULT_CONFIG: Config = {
   nodeEnv: 'production',
 };
 
-function isOneOf<T extends string>(allowed: readonly T[], value: string): value is T {
-  return (allowed as readonly string[]).includes(value);
-}
+/** Treats an empty string like an unset variable so the schema default applies (`PORT=` means 3000). */
+const emptyToUndefined = (value: unknown): unknown => (value === '' ? undefined : value);
 
-function parsePort(raw: string | undefined): number {
-  if (raw === undefined || raw === '') return DEFAULT_CONFIG.port;
-  const port = Number(raw);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`Invalid PORT "${raw}": expected an integer between 1 and 65535`);
-  }
-  return port;
-}
-
-function parseEnum<T extends string>(
-  name: string,
-  raw: string | undefined,
-  allowed: readonly T[],
-  fallback: T,
-): T {
-  if (raw === undefined || raw === '') return fallback;
-  if (!isOneOf(allowed, raw)) {
-    throw new Error(`Invalid ${name} "${raw}": expected one of ${allowed.join(', ')}`);
-  }
-  return raw;
-}
+/** Shape of the environment variables read by the API. Keys are the variable names. */
+const envSchema = z.object({
+  PORT: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(65535).default(DEFAULT_CONFIG.port),
+  ),
+  HOST: z.preprocess(emptyToUndefined, z.string().default(DEFAULT_CONFIG.host)),
+  LOG_LEVEL: z.preprocess(emptyToUndefined, z.enum(LOG_LEVELS).default(DEFAULT_CONFIG.logLevel)),
+  NODE_ENV: z.preprocess(emptyToUndefined, z.enum(NODE_ENVS).default(DEFAULT_CONFIG.nodeEnv)),
+});
 
 /**
  * Reads and validates the configuration from environment variables.
  *
  * @param env - Variable source, `process.env` by default (injectable for tests).
  * @returns The validated configuration with defaults applied.
- * @throws Error when `PORT`, `LOG_LEVEL` or `NODE_ENV` has an invalid value.
+ * @throws Error naming every invalid variable (`PORT`, `LOG_LEVEL`, `NODE_ENV`).
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  return {
-    port: parsePort(env['PORT']),
-    host: env['HOST'] || DEFAULT_CONFIG.host,
-    logLevel: parseEnum('LOG_LEVEL', env['LOG_LEVEL'], LOG_LEVELS, DEFAULT_CONFIG.logLevel),
-    nodeEnv: parseEnum('NODE_ENV', env['NODE_ENV'], NODE_ENVS, DEFAULT_CONFIG.nodeEnv),
-  };
+  const result = envSchema.safeParse(env);
+  if (!result.success) {
+    throw new Error(`Invalid environment configuration:\n${z.prettifyError(result.error)}`);
+  }
+  const { PORT, HOST, LOG_LEVEL, NODE_ENV } = result.data;
+  return { port: PORT, host: HOST, logLevel: LOG_LEVEL, nodeEnv: NODE_ENV };
 }

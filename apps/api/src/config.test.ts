@@ -11,7 +11,12 @@ describe('loadConfig', () => {
   });
 
   it('treats empty strings as unset', () => {
-    expect(loadConfig({ PORT: '', HOST: '', LOG_LEVEL: '', NODE_ENV: '' }).port).toBe(3000);
+    expect(loadConfig({ PORT: '', HOST: '', LOG_LEVEL: '', NODE_ENV: '' })).toEqual({
+      port: 3000,
+      host: '0.0.0.0',
+      logLevel: 'info',
+      nodeEnv: 'production',
+    });
   });
 
   it('accepts valid overrides', () => {
@@ -26,15 +31,27 @@ describe('loadConfig', () => {
   });
 
   it.each(['abc', '0', '70000', '-1', '3000.5'])('throws for invalid PORT %s', (port) => {
-    expect(() => loadConfig({ PORT: port })).toThrow(/Invalid PORT/);
+    expect(() => loadConfig({ PORT: port })).toThrow(/PORT/);
   });
 
   it('throws for an invalid LOG_LEVEL', () => {
-    expect(() => loadConfig({ LOG_LEVEL: 'verbose' })).toThrow(/Invalid LOG_LEVEL/);
+    expect(() => loadConfig({ LOG_LEVEL: 'verbose' })).toThrow(/LOG_LEVEL/);
   });
 
   it('throws for an invalid NODE_ENV', () => {
-    expect(() => loadConfig({ NODE_ENV: 'staging' })).toThrow(/Invalid NODE_ENV/);
+    expect(() => loadConfig({ NODE_ENV: 'staging' })).toThrow(/NODE_ENV/);
+  });
+
+  it('names every invalid variable in one error', () => {
+    let message = '';
+    try {
+      loadConfig({ PORT: 'abc', LOG_LEVEL: 'loud', NODE_ENV: 'staging' });
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain('PORT');
+    expect(message).toContain('LOG_LEVEL');
+    expect(message).toContain('NODE_ENV');
   });
 
   it('reads process.env by default', () => {

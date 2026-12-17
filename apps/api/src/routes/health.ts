@@ -1,20 +1,11 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 
 /** Registers `GET /health` (public; used by the Docker HEALTHCHECK). */
-export const healthRoutes: FastifyPluginAsync = async (app) => {
+export const healthRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/health',
-    {
-      schema: {
-        response: {
-          200: {
-            type: 'object',
-            properties: { status: { const: 'ok' } },
-            required: ['status'],
-          },
-        },
-      },
-    },
-    async () => ({ status: 'ok' }),
+    { schema: { response: { 200: z.object({ status: z.literal('ok') }) } } },
+    async () => ({ status: 'ok' as const }),
   );
 };

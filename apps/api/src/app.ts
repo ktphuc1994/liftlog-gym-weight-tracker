@@ -1,5 +1,10 @@
 import { STATUS_CODES } from 'node:http';
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
+import {
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
 import type { Config } from './config.js';
 import { buildLoggerOptions, genReqId } from './lib/logger.js';
 import { healthRoutes } from './routes/health.js';
@@ -25,6 +30,11 @@ export function buildApp(config: Config): FastifyInstance {
     // network CIDR) before adding rate limiting or any IP-based decision.
     trustProxy: true,
   });
+
+  // Zod schemas validate requests and serialize responses; validation failures reach the error
+  // handler below as 400 errors.
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
 
   app.addHook('onSend', async (request, reply) => {
     reply.header('x-request-id', request.id);
@@ -56,7 +66,8 @@ export function buildApp(config: Config): FastifyInstance {
     });
   });
 
-  app.register(healthRoutes);
+  const zodApp = app.withTypeProvider<ZodTypeProvider>();
+  zodApp.register(healthRoutes);
 
   return app;
 }

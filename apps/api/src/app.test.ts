@@ -1,5 +1,7 @@
 import { Writable } from 'node:stream';
 import Fastify, { type FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import { buildApp } from './app.js';
 import type { Config } from './config.js';
 import { buildLoggerOptions, genReqId } from './lib/logger.js';
@@ -50,6 +52,25 @@ describe('buildApp', () => {
 
     expect(body.message).toBe('details');
     expect(body).not.toHaveProperty('stack');
+  });
+
+  it('rejects a request failing Zod validation with a safe 400', async () => {
+    app = buildApp(config());
+    app
+      .withTypeProvider<ZodTypeProvider>()
+      .get(
+        '/items',
+        { schema: { querystring: z.object({ limit: z.coerce.number().int().min(1) }) } },
+        async (request) => ({ limit: request.query.limit }),
+      );
+
+    const ok = await app.inject({ method: 'GET', url: '/items?limit=5' });
+    const bad = await app.inject({ method: 'GET', url: '/items?limit=abc' });
+
+    expect(ok.json()).toEqual({ limit: 5 });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json()).toMatchObject({ statusCode: 400, error: 'Bad Request' });
+    expect(bad.body).not.toContain('stack');
   });
 
   it('keeps the message of a 4xx error', async () => {

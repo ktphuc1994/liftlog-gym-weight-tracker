@@ -43,18 +43,18 @@ Never run `eas login/init/build/submit`, push to GHCR or touch the VPS, Play Con
 
 ## Tech stack and versions
 
-| Item           | Version / choice                                                                                                        |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Node           | 24 (`.nvmrc`, `engines >=24 <25`)                                                                                       |
-| pnpm           | 12.29.0 (`packageManager`); isolated linker (default); settings and `allowBuilds` in `pnpm-workspace.yaml`, no `.npmrc` |
-| TypeScript     | ~6.0.3 (root only), strict                                                                                              |
-| API            | Fastify ^5.12.8, built-in pino ^10.4.0 logging (`pino-pretty` dev only), ESM, `tsc` build to `dist/`                    |
-| Mobile         | Expo SDK 58 (`expo ~58.1.2`), React Native 0.88.2, React 19.3.0, `expo-dev-client ~58.0.22`                             |
-| Tests          | Jest 30; API `@swc/jest`; mobile `jest-expo` + React Native Testing Library                                             |
-| Lint / format  | ESLint ^9.39 (one shared flat config) + Prettier ^3.10                                                                  |
-| Image / deploy | public GHCR image `ghcr.io/ktphuc1994/liftlog-api`, VPS with docker compose, nginx-proxy-manager                        |
-| Database       | PostgreSQL chosen, not implemented (commented placeholder in compose; version, ORM, migrations decided in the DB plan)  |
-| Mobile builds  | EAS: `development` (dev client APK), `preview` (APK), `production` (`.aab`, Play internal track)                        |
+| Item           | Version / choice                                                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Node           | 24 (`.nvmrc`, `engines >=24 <25`)                                                                                                                                              |
+| pnpm           | 12.29.0 (`packageManager`); isolated linker (default); settings and `allowBuilds` in `pnpm-workspace.yaml`, no `.npmrc`                                                        |
+| TypeScript     | ~6.0.3 (root only), strict                                                                                                                                                     |
+| API            | Fastify ^5.12.8, built-in pino ^10.4.0 logging (`pino-pretty` dev only), Zod ^4.6 for env and route validation via `fastify-type-provider-zod` ^7, ESM, `tsc` build to `dist/` |
+| Mobile         | Expo SDK 58 (`expo ~58.1.2`), React Native 0.88.2, React 19.3.0, `expo-dev-client ~58.0.22`                                                                                    |
+| Tests          | Jest 30; API `@swc/jest`; mobile `jest-expo` + React Native Testing Library                                                                                                    |
+| Lint / format  | ESLint ^9.39 (one shared flat config) + Prettier ^3.10                                                                                                                         |
+| Image / deploy | public GHCR image `ghcr.io/ktphuc1994/liftlog-api`, VPS with docker compose, nginx-proxy-manager                                                                               |
+| Database       | PostgreSQL chosen, not implemented (commented placeholder in compose; version, ORM, migrations decided in the DB plan)                                                         |
+| Mobile builds  | EAS: `development` (dev client APK), `preview` (APK), `production` (`.aab`, Play internal track)                                                                               |
 
 Version rules:
 
@@ -65,7 +65,7 @@ Version rules:
 ## Code standards
 
 - TypeScript strict; no `any` without a reason comment; ESLint and Prettier clean; files under ~300-400 lines; JSDoc on exported functions and classes; "why" comments only.
-- API: one Fastify plugin per route group with JSON schema for request and response; `buildApp()` has no side effects (server start is in `server.ts`); relative imports use the `.js` extension (NodeNext).
+- API: one Fastify plugin per route group with Zod schemas for request and response (`fastify-type-provider-zod`; env vars are validated with Zod in `src/config.ts`); `buildApp()` has no side effects (server start is in `server.ts`); relative imports use the `.js` extension (NodeNext).
 - API: no `import.meta` and no top-level `await`. The API runs as ESM but Jest compiles it to CommonJS with `@swc/jest`; ESLint `no-restricted-syntax` enforces this.
 - Mobile: screens in `src/screens`, pure logic in `src/utils`. Public config only through `EXPO_PUBLIC_*` vars (bundled into the app: never secrets). API base URL `EXPO_PUBLIC_API_URL` is a placeholder, not wired yet; the Android emulator reaches the host as `10.0.2.2`.
 - Mobile: a new native library (added with `npx expo install`) needs a new dev client build.

@@ -13,7 +13,7 @@ name: api
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
     paths: &api-paths
       - 'apps/api/**'
       - 'package.json'
@@ -30,8 +30,8 @@ on:
     paths: *api-paths
   workflow_dispatch:
 
-# One run per ref. Pull request runs are cancelled by a newer push; runs on main are queued so an
-# image push or a deploy is never cancelled half way.
+# One run per ref. Pull request runs are cancelled by a newer push; runs on main and release branches
+# are queued so an image push or a deploy is never cancelled half way.
 concurrency:
   group: api-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -86,8 +86,11 @@ jobs:
       - run: pnpm --filter @liftlog/api build
 
   image:
-    # Build and push only for a push to main; pull requests only run `check`.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Build and push for a push to main or a release branch (production is deployed from the release
+    # branch); pull requests only run `check`.
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -109,9 +112,12 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE_NAME }}
+          # sha-<short> always; release/vX.Y.Z -> release-vX.Y.Z (the tag production deploys);
+          # latest only from main.
           tags: |
             type=sha,format=short
-            type=raw,value=latest
+            type=ref,event=branch,enable=${{ startsWith(github.ref, 'refs/heads/release/') }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
 
       # The cold build takes ~10 min and the BuildKit cache mount does not persist on fresh runners,
       # so layers are cached in the GitHub Actions cache (type=gha).

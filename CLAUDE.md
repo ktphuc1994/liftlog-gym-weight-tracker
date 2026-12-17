@@ -98,7 +98,7 @@ Version rules:
 
 - nginx-proxy-manager (outside this repo): Let's Encrypt with Force SSL, forwards to `liftlog-api:3000` on the external proxy network (`PROXY_NETWORK`, default `proxy`), sets `X-Request-Id` and `X-Forwarded-*`. The API sets `trustProxy: true` because the container publishes no host port.
 - Central logs: Loki + Alloy + Grafana compose project outside this repo; Grafana only via nginx-proxy-manager with access control or an SSH tunnel.
-- CI (`.github/workflows/api.yml`, `mobile.yml`): `check` jobs, `image` push to GHCR on `main`; `cleanup`, `deploy`, `smoke` and the mobile `build-and-submit` are disabled or manual placeholders.
+- CI (`.github/workflows/api.yml`, `mobile.yml`): `check` jobs on pull requests and on pushes to `main` / `release/**`; `image` push to GHCR on `main` (tags `sha-*`, `latest`) and on `release/**` (tags `sha-*`, `release-vX.Y.Z`; production sets `API_IMAGE` to that tag); `cleanup`, `deploy`, `smoke` and the mobile `build-and-submit` are disabled or manual placeholders.
 - No secret values in this file.
 
 ## Client policy
@@ -107,7 +107,7 @@ Personal project: no AI-use restrictions beyond never committing secrets (`.env`
 
 ## Git policy
 
-- Trunk-based: short-lived feature branches off `main`, pull requests to `main`.
+- Release-branch flow: short-lived feature branches off the current release branch (now `release/v1.0.0`), pull requests to that release branch. Production is deployed from the release branch; after the production release it is merged to `main` with a pull request. `main` stays the GitHub default branch, so pick the release branch as the PR base.
 - Commit format: Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`, `ci:`), e.g. `feat(api): add machines route`.
 - Who commits: the agent may commit after the reviewer. Push: never by the agent; the dev pushes.
 - Git account: Robin Khuc / khucthienphuc@gmail.com (global config).

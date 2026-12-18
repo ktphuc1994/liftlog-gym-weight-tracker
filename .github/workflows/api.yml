@@ -147,7 +147,10 @@ jobs:
           package-type: container
           min-versions-to-keep: 5
 
-  # TODO: placeholder, disabled until the VPS is ready. Remove `if: false` and fill the path.
+  # Deploys the image built for this release branch: release/vX.Y.Z -> <image>:release-vX.Y.Z (the
+  # same tag the image job pushes). Disabled until the first release (dev decision): to enable,
+  # replace `false` with `github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')`
+  # so main never deploys, and uncomment the SSH commands below.
   deploy:
     if: false
     needs: image
@@ -157,17 +160,36 @@ jobs:
     environment:
       name: production
       url: https://liftlog-api.khucthienphuc.name.vn
+    env:
+      # Folder on the VPS holding docker-compose.yml and .env, relative to the SSH user's home.
+      APP_DIR: liftlog-api
     steps:
+      # Same rule as docker/metadata-action (type=ref,event=branch): '/' becomes '-'. The check also
+      # stops anything but a release/vX.Y.Z branch from reaching the VPS.
+      - name: Derive image tag from the branch
+        id: image
+        run: |
+          tag="${GITHUB_REF_NAME//\//-}"
+          if [[ ! "$tag" =~ ^release-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$GITHUB_REF_NAME' is not a release/vX.Y.Z branch"
+            exit 1
+          fi
+          echo "ref=${IMAGE_NAME}:${tag}" >> "$GITHUB_OUTPUT"
+
+      # Writes API_IMAGE into the VPS .env (not only inline) so a later manual `docker compose up`
+      # keeps the same image. --no-build: the compose build context is not on the VPS.
       - name: Deploy over SSH
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          API_IMAGE: ${{ steps.image.outputs.ref }}
         run: |
-          echo "TODO: enable the steps below once the VPS and secrets exist."
+          echo "TODO: enable the commands below with the job (would deploy $API_IMAGE)."
           # install -m 600 /dev/null ~/.ssh_key && printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh_key
           # ssh -i ~/.ssh_key -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" \
-          #   'cd <path-to-apps/api-on-vps> && docker compose pull && docker compose up -d'
+          #   "cd $APP_DIR && touch .env && sed -i '/^API_IMAGE=/d' .env && echo 'API_IMAGE=$API_IMAGE' >> .env \
+          #    && docker compose pull && docker compose up -d --no-build"
 
   # TODO: placeholder, disabled like `deploy` until the first deploy.
   smoke:

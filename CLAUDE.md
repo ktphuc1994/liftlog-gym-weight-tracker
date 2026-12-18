@@ -96,7 +96,7 @@ Version rules:
 | Production API    | `https://liftlog-api.khucthienphuc.name.vn` (health `/health`) | VPS, `apps/api/docker-compose.yml`, public GHCR image, behind nginx-proxy-manager                                                                                                              |
 | Production mobile | Google Play internal track                                     | Built with EAS                                                                                                                                                                                 |
 
-- nginx-proxy-manager (outside this repo): Let's Encrypt with Force SSL, forwards to `liftlog-api:3000` on the external proxy network (`PROXY_NETWORK`, default `proxy`), sets `X-Request-Id` and `X-Forwarded-*`. The API sets `trustProxy: true` because the container publishes no host port.
+- nginx-proxy-manager (outside this repo): Let's Encrypt with Force SSL, forwards to `liftlog-api:3000` on the external proxy network (`PROXY_NETWORK`, default `nginx-proxy`), sets `X-Request-Id` and `X-Forwarded-*`. The API sets `trustProxy: true` because the container publishes no host port.
 - Central logs: Loki + Alloy + Grafana compose project outside this repo; Grafana only via nginx-proxy-manager with access control or an SSH tunnel.
 - CI (`.github/workflows/api.yml`, `mobile.yml`): `check` jobs on pull requests and on pushes to `main` / `release/**`; `image` push to GHCR on `main` (tags `sha-*`, `latest`) and on `release/**` (tags `sha-*`, `release-vX.Y.Z`; production sets `API_IMAGE` to that tag); `cleanup`, `deploy`, `smoke` and the mobile `build-and-submit` are disabled or manual placeholders.
 - No secret values in this file.

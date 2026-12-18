@@ -6,8 +6,8 @@
 # Usage on the VPS (run from the folder holding this file):
 #   1. cp .env.example .env            # then edit values; never commit .env
 #   2. Make sure the nginx-proxy-manager (NPM) network exists:
-#        docker network ls              # name must match PROXY_NETWORK (default: proxy)
-#        docker network create proxy    # only if it is missing
+#        docker network ls                    # name must match PROXY_NETWORK (default: nginx-proxy)
+#        docker network create nginx-proxy    # only if it is missing
 #   3. docker compose pull && docker compose up -d
 #
 # nginx-proxy-manager (runs outside this repo) proxy host for this API:
@@ -80,7 +80,7 @@ services:
 networks:
   # Shared with nginx-proxy-manager; created outside this project.
   proxy:
-    name: ${PROXY_NETWORK:-proxy}
+    name: ${PROXY_NETWORK:-nginx-proxy}
     external: true
   # Private network for the API and the future database. Note: `internal: true` blocks outbound
   # internet access from it, which is fine because the api service is also on `proxy`.

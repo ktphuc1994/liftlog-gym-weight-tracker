@@ -60,7 +60,7 @@ docker compose -f apps/api/docker-compose.yml config         # render and check 
 On the VPS (details in the header of `apps/api/docker-compose.yml`):
 
 1. `cp .env.example .env` next to the compose file and edit it.
-2. The external nginx-proxy-manager network must exist (`docker network create proxy` if missing; the name comes from `PROXY_NETWORK`, default `proxy`).
+2. The external nginx-proxy-manager network must exist (`docker network create nginx-proxy` if missing; the name comes from `PROXY_NETWORK`, default `nginx-proxy`).
 3. `docker compose pull && docker compose up -d`.
 4. In nginx-proxy-manager add a proxy host for `liftlog-api.khucthienphuc.name.vn` forwarding to `liftlog-api:3000`, with a Let's Encrypt certificate, Force SSL and the `X-Request-Id` / `X-Forwarded-*` headers.
 5. Check `https://liftlog-api.khucthienphuc.name.vn/health`.

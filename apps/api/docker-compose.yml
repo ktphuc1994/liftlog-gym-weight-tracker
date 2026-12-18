@@ -5,10 +5,10 @@
 #
 # Usage on the VPS (run from the folder holding this file):
 #   1. cp .env.example .env            # then edit values; never commit .env
-#   2. Make sure the nginx-proxy-manager (NPM) network exists:
-#        docker network ls                    # name must match PROXY_NETWORK (default: nginx-proxy)
-#        docker network create nginx-proxy    # only if it is missing
-#   3. docker compose pull && docker compose up -d
+#   2. Make sure both external networks exist (docker network ls):
+#        nginx-proxy   nginx-proxy-manager (NPM); name from PROXY_NETWORK
+#        postgres      created by the separate Postgres compose project; name from DB_NETWORK
+#   3. docker compose pull && docker compose up -d --no-build   # the build context is not on the VPS
 #
 # nginx-proxy-manager (runs outside this repo) proxy host for this API:
 #   - Domain Names:        liftlog-api.khucthienphuc.name.vn  (DNS A record -> VPS IP)
@@ -24,8 +24,13 @@
 # outside this repo; keep the label or central log collection silently stops. json-file keeps a
 # rotated local copy on the VPS.
 #
+# Database: PostgreSQL runs in its own compose project on the VPS (outside this repo), published
+# only on 127.0.0.1:5432 for SSH-tunnel access (DBeaver). The API reaches it as host `postgres`
+# on the shared `postgres` network; Postgres is never on the NPM network.
+#
 # Local test of the image only: build it, enable the commented `ports` line (never on the VPS),
-# then `API_IMAGE=liftlog-api:local docker compose up -d`.
+# create the two networks if missing (`docker network create nginx-proxy` / `postgres`), then
+# `API_IMAGE=liftlog-api:local docker compose up -d`.
 
 services:
   api:
@@ -43,7 +48,7 @@ services:
     #   - '127.0.0.1:${PORT:-3000}:3000' # local testing only, never enable on the VPS
     networks:
       - proxy
-      - internal
+      - db
     logging:
       driver: json-file
       options:
@@ -52,40 +57,13 @@ services:
     labels:
       logging: 'loki'
       service: 'liftlog-api'
-    # depends_on:
-    #   postgres:
-    #     condition: service_healthy
-
-  # PostgreSQL placeholder (no database in the scaffold yet). Uncomment with the DB plan.
-  # postgres:
-  #   image: postgres # TODO pin the major version in the DB plan
-  #   container_name: liftlog-postgres
-  #   restart: unless-stopped
-  #   env_file: .env # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
-  #   volumes:
-  #     - pgdata:/var/lib/postgresql/data
-  #   healthcheck:
-  #     test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER}']
-  #     interval: 10s
-  #     timeout: 5s
-  #     retries: 5
-  #   networks:
-  #     - internal # never on the proxy network, no published ports
-  #   logging:
-  #     driver: json-file
-  #     options:
-  #       max-size: '10m'
-  #       max-file: '5'
 
 networks:
   # Shared with nginx-proxy-manager; created outside this project.
   proxy:
     name: ${PROXY_NETWORK:-nginx-proxy}
     external: true
-  # Private network for the API and the future database. Note: `internal: true` blocks outbound
-  # internet access from it, which is fine because the api service is also on `proxy`.
-  internal:
-    internal: true
-
-# volumes:
-#   pgdata:
+  # Shared with the Postgres compose project; created outside this project.
+  db:
+    name: ${DB_NETWORK:-postgres}
+    external: true

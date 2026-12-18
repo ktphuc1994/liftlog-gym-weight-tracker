@@ -2,8 +2,9 @@
 #
 # Required secrets (Settings > Secrets and variables > Actions), only for build-and-submit once enabled:
 #   EXPO_TOKEN                  Expo access token (expo.dev > Account settings > Access tokens)
-#   GOOGLE_SERVICE_ACCOUNT_JSON Google Play service account JSON, written to a temp file that
-#                               eas.json `submit.production.android.serviceAccountKeyPath` points at
+#   GOOGLE_SERVICE_ACCOUNT_JSON Google Play service account JSON (full file contents). The job writes it
+#                               to apps/mobile/google-service-account.json, the path in eas.json
+#                               `submit.production.android.serviceAccountKeyPath` (gitignored).
 name: mobile
 
 on:
@@ -96,6 +97,11 @@ jobs:
         run: |
           echo "TODO: enable the commands below once EXPO_TOKEN and the Play service account exist."
           # eas build --platform android --profile production --non-interactive --wait
-          # printf '%s' "$GOOGLE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/play-service-account.json"
-          # (point eas.json submit.production.android.serviceAccountKeyPath at this file)
-          # eas submit --platform android --profile production --latest
+          # Write the key only after the build: the file is gitignored, but keep it out of any upload.
+          # (umask 077; printf '%s' "$GOOGLE_SERVICE_ACCOUNT_JSON" > google-service-account.json)
+          # eas submit --platform android --profile production --latest --non-interactive
+
+      # Remove the key file even when a step above fails (the runner is discarded anyway).
+      - name: Remove Play service account key
+        if: always()
+        run: rm -f google-service-account.json

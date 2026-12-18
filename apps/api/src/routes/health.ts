@@ -5,7 +5,12 @@ import { z } from 'zod';
 export const healthRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/health',
-    { schema: { response: { 200: z.object({ status: z.literal('ok') }) } } },
+    {
+      // The Docker HEALTHCHECK calls this every 30 s; at `info` its request lines would fill the
+      // rotated local logs within weeks and clutter Loki. Errors on this route still log.
+      logLevel: 'warn',
+      schema: { response: { 200: z.object({ status: z.literal('ok') }) } },
+    },
     async () => ({ status: 'ok' as const }),
   );
 };

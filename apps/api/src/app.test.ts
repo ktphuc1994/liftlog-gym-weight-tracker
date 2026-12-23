@@ -2,7 +2,7 @@ import { Writable } from 'node:stream';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { buildApp } from './app.js';
+import { buildApp, type AppDeps } from './app.js';
 import type { Config } from './config.js';
 import { buildLoggerOptions, genReqId } from './lib/logger.js';
 
@@ -11,7 +11,17 @@ const config = (overrides: Partial<Config> = {}): Config => ({
   host: '0.0.0.0',
   logLevel: 'silent',
   nodeEnv: 'production',
+  databaseUrl: 'postgres://user:pass@db.invalid:5432/test',
+  googleClientIds: ['client-id'],
+  sessionIdleDays: 90,
+  sessionMaxDays: 365,
   ...overrides,
+});
+
+/** No test here queries the database, so an inert handle is enough. */
+const deps = (): AppDeps => ({
+  db: { db: {} as AppDeps['db']['db'], close: async () => undefined },
+  repos: {},
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -24,7 +34,7 @@ describe('buildApp', () => {
   });
 
   it('returns a generic 500 JSON without a stack in production', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
     app.get('/boom', async () => {
       throw new Error('secret internals');
     });
@@ -43,7 +53,7 @@ describe('buildApp', () => {
   });
 
   it('includes the original message but no stack for 5xx outside production', async () => {
-    app = buildApp(config({ nodeEnv: 'test' }));
+    app = buildApp(config({ nodeEnv: 'test' }), deps());
     app.get('/boom', async () => {
       throw new Error('details');
     });
@@ -55,7 +65,7 @@ describe('buildApp', () => {
   });
 
   it('rejects a request failing Zod validation with a safe 400', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
     app
       .withTypeProvider<ZodTypeProvider>()
       .get(
@@ -74,7 +84,7 @@ describe('buildApp', () => {
   });
 
   it('keeps the message of a 4xx error', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
     app.get('/bad', async () => {
       throw Object.assign(new Error('bad input'), { statusCode: 400 });
     });
@@ -90,7 +100,7 @@ describe('buildApp', () => {
   });
 
   it('answers 401 as a client error with its own message', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
     app.get('/private', async () => {
       throw Object.assign(new Error('no token'), { statusCode: 401 });
     });
@@ -102,7 +112,7 @@ describe('buildApp', () => {
   });
 
   it('echoes a valid x-request-id', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
 
     const response = await app.inject({
       method: 'GET',
@@ -117,7 +127,7 @@ describe('buildApp', () => {
     ['no header', undefined],
     ['an invalid header', 'bad id!'],
   ])('generates a UUID request id for %s', async (_label, header) => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
 
     const response = await app.inject({
       method: 'GET',
@@ -129,7 +139,7 @@ describe('buildApp', () => {
   });
 
   it('returns a JSON 404 with the request id for unknown routes', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
 
     const response = await app.inject({ method: 'GET', url: '/does-not-exist' });
 
@@ -144,7 +154,7 @@ describe('buildApp', () => {
   });
 
   it('trusts the proxy: request.ip comes from x-forwarded-for', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
     app.get('/ip', async (request) => ({ ip: request.ip }));
 
     const response = await app.inject({

@@ -1,5 +1,6 @@
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
+import { createDb } from './db/client.js';
 import { createLogger } from './lib/logger.js';
 
 /**
@@ -11,7 +12,7 @@ async function main(): Promise<void> {
   let config: ReturnType<typeof loadConfig>;
   try {
     config = loadConfig();
-    app = buildApp(config);
+    app = buildApp(config, { db: createDb(config.databaseUrl), repos: {} });
   } catch (err) {
     // The app does not exist yet, so report through the standalone logger.
     createLogger({ component: 'startup' }).error({ err }, 'failed to start');

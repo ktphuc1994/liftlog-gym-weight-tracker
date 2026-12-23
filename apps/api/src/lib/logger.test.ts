@@ -1,9 +1,9 @@
 import type { IncomingMessage } from 'node:http';
 import { stdTimeFunctions } from 'pino';
-import { DEFAULT_CONFIG, type Config } from '../config.js';
+import { DEFAULT_CONFIG, type LoggingConfig } from '../config.js';
 import { buildLoggerOptions, createLogger, genReqId } from './logger.js';
 
-const testConfig: Config = { ...DEFAULT_CONFIG, logLevel: 'info', nodeEnv: 'test' };
+const testConfig: LoggingConfig = { ...DEFAULT_CONFIG, logLevel: 'info', nodeEnv: 'test' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const reqWith = (id?: string | string[]): IncomingMessage =>
@@ -68,6 +68,19 @@ describe('createLogger', () => {
       service: 'liftlog-api',
     });
     expect(createLogger().level).toBeDefined();
+  });
+
+  it('honours LOG_LEVEL when the database variables are missing', () => {
+    const original = { level: process.env['LOG_LEVEL'], url: process.env['DATABASE_URL'] };
+    process.env['LOG_LEVEL'] = 'trace';
+    delete process.env['DATABASE_URL'];
+    try {
+      expect(createLogger().level).toBe('trace');
+    } finally {
+      if (original.level === undefined) delete process.env['LOG_LEVEL'];
+      else process.env['LOG_LEVEL'] = original.level;
+      if (original.url !== undefined) process.env['DATABASE_URL'] = original.url;
+    }
   });
 
   it('falls back to defaults when the environment is invalid', () => {

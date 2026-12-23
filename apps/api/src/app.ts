@@ -6,19 +6,29 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import type { Config } from './config.js';
+import type { DbHandle } from './db/client.js';
+import type { Repositories } from './db/repositories/index.js';
 import { buildLoggerOptions, genReqId } from './lib/logger.js';
+import { dbPlugin } from './plugins/db.js';
 import { healthRoutes } from './routes/health.js';
 
 /** Statuses that signal client or security problems worth more than `info`. */
 const WARN_STATUSES = new Set([401, 403, 429]);
 
+/** External dependencies of the app, injected so tests can replace them. */
+export interface AppDeps {
+  db: DbHandle;
+  repos: Repositories;
+}
+
 /**
  * Builds the Fastify instance without listening (side-effect free, testable with `app.inject()`).
  *
  * @param config - Validated runtime configuration.
+ * @param deps - Database handle and repositories; the handle is closed by `app.close()`.
  * @returns The configured Fastify instance with hooks, handlers and routes registered.
  */
-export function buildApp(config: Config): FastifyInstance {
+export function buildApp(config: Config, deps: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: buildLoggerOptions(config),
     // The request id is logged under `reqId` (Fastify's default log label), so no
@@ -65,6 +75,8 @@ export function buildApp(config: Config): FastifyInstance {
       message: `Route ${request.method} ${request.url} not found`,
     });
   });
+
+  app.register(dbPlugin, deps);
 
   const zodApp = app.withTypeProvider<ZodTypeProvider>();
   zodApp.register(healthRoutes);

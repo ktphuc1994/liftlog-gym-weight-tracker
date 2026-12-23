@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { pino, stdTimeFunctions, type Bindings, type Logger, type LoggerOptions } from 'pino';
-import { DEFAULT_CONFIG, loadConfig, type Config } from '../config.js';
+import { DEFAULT_CONFIG, loadLoggingConfig, type LoggingConfig } from '../config.js';
 
 /** Accepted shape of an incoming `x-request-id` (ids are echoed in logs and headers). */
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -13,7 +13,7 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
  * @returns Pino options: level, ISO time, base fields, redaction and, only in development,
  * the pino-pretty transport.
  */
-export function buildLoggerOptions(config: Pick<Config, 'logLevel' | 'nodeEnv'>): LoggerOptions {
+export function buildLoggerOptions(config: LoggingConfig): LoggerOptions {
   return {
     level: config.logLevel,
     timestamp: stdTimeFunctions.isoTime,
@@ -57,16 +57,17 @@ export function genReqId(req: IncomingMessage): string {
  *
  * @param bindings - Fields added to every line, e.g. `{ component: 'startup' }`.
  * @param config - Logger config; when omitted it is read from the environment and falls back to
- * the defaults if the environment is invalid (this logger must work to report that very error).
+ * the defaults if the logging variables are invalid (this logger must work to report that very
+ * error). Only `LOG_LEVEL` and `NODE_ENV` are read.
  * @returns A child logger with the same options as the request logger.
  */
-export function createLogger(bindings: Bindings = {}, config?: Config): Logger {
+export function createLogger(bindings: Bindings = {}, config?: LoggingConfig): Logger {
   return pino(buildLoggerOptions(config ?? safeConfig())).child(bindings);
 }
 
-function safeConfig(): Config {
+function safeConfig(): LoggingConfig {
   try {
-    return loadConfig();
+    return loadLoggingConfig();
   } catch {
     return DEFAULT_CONFIG;
   }

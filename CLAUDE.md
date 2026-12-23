@@ -9,7 +9,7 @@ package.json, pnpm-workspace.yaml   pnpm 12 workspace root (scripts run across a
 tsconfig.base.json, eslint.config.mjs, .prettierrc.json, .nvmrc, .dockerignore   shared config
 apps/api/      Fastify API (ESM), Dockerfile, docker-compose.yml, .env.example, .env.development
 apps/mobile/   Expo app (blank TypeScript template, no router), eas.json, .env.example
-docs/plans/    implementation plans (not Prettier-formatted)
+docs/plans/    implementation plans (not Prettier-formatted): api/, mobile/, repo-wide plans at the root
 docs/adr/      architecture decision records
 .github/workflows/   api.yml, mobile.yml (path-filtered CI)
 ```
@@ -118,7 +118,7 @@ None. Agents work locally only and never touch production.
 
 ## Docs
 
-- `docs/plans/`: plans (`YYYY-MM-DD-<slug>.md`); `docs/adr/`: ADRs; `README.md`: setup and VPS notes.
+- `docs/plans/`: plans (`YYYY-MM-DD-<slug>.md`), one plan per source: `docs/plans/api/` for `apps/api`, `docs/plans/mobile/` for `apps/mobile`; a plan that spans the whole repo (workspace, CI, shared config) stays at the `docs/plans/` root; `docs/adr/`: ADRs; `README.md`: setup and VPS notes.
 - Skills per framework: none installed (no `.ai/skills/`). Gap for Fastify 5, Expo SDK 58 and Jest 30: build from the code, this file and the official docs of the exact version.
 
 ## Domain glossary

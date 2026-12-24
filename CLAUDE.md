@@ -109,7 +109,7 @@ Personal project: no AI-use restrictions beyond never committing secrets (`.env`
 
 - Release-branch flow: short-lived feature branches off the current release branch (now `release/v1.0.0`), pull requests to that release branch. Production is deployed from the release branch; after the production release it is merged to `main` with a pull request. `main` stays the GitHub default branch, so pick the release branch as the PR base.
 - Commit format: Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`, `ci:`), e.g. `feat(api): add machines route`.
-- Who commits: the agent may commit after the reviewer. Push: never by the agent; the dev pushes.
+- Who commits: the agent commits only after the reviewer and after the dev has reviewed the code and says commit (until then the changes stay staged). Push: never by the agent; the dev pushes.
 - Git account: Robin Khuc / khucthienphuc@gmail.com (global config).
 
 ## Remote test (QAT/UAT)

@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
-import { stdTimeFunctions } from 'pino';
+import { Writable } from 'node:stream';
+import { pino, stdTimeFunctions } from 'pino';
 import { DEFAULT_CONFIG, type LoggingConfig } from '../config.js';
 import { buildLoggerOptions, createLogger, genReqId } from './logger.js';
 
@@ -15,11 +16,38 @@ describe('buildLoggerOptions', () => {
     expect(buildLoggerOptions(testConfig).level).toBe('info');
   });
 
-  it('redacts authorization, cookie and password fields', () => {
+  it('redacts headers, the request body, passwords and tokens', () => {
     expect(buildLoggerOptions(testConfig).redact).toEqual({
-      paths: ['req.headers.authorization', 'req.headers.cookie', '*.password'],
+      paths: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.body',
+        '*.password',
+        '*.idToken',
+        '*.token',
+        '*.tokenHash',
+        'token',
+        'idToken',
+        'tokenHash',
+      ],
       censor: '[REDACTED]',
     });
+  });
+
+  it.each(['token', 'idToken', 'tokenHash'])('writes no value of a %s field', (key) => {
+    let output = '';
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        output += String(chunk);
+        callback();
+      },
+    });
+    const logger = pino(buildLoggerOptions(testConfig), stream);
+
+    logger.info({ [key]: 'SECRET-TOP', nested: { [key]: 'SECRET-NESTED' } });
+
+    expect(output).not.toContain('SECRET');
+    expect(JSON.parse(output)).toMatchObject({ [key]: '[REDACTED]' });
   });
 
   it('sets service and env base fields and ISO time', () => {

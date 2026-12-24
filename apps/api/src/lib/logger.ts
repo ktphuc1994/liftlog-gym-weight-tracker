@@ -10,8 +10,8 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
  * Builds the pino options shared by Fastify's built-in logger and standalone loggers.
  *
  * @param config - Validated runtime configuration.
- * @returns Pino options: level, ISO time, base fields, redaction and, only in development,
- * the pino-pretty transport.
+ * @returns Pino options: level, ISO time, base fields, redaction and, only in development, the
+ * pino-pretty transport.
  */
 export function buildLoggerOptions(config: LoggingConfig): LoggerOptions {
   return {
@@ -22,7 +22,19 @@ export function buildLoggerOptions(config: LoggingConfig): LoggerOptions {
     // Safety net only: Fastify's default req serializer does not log headers, but a future
     // serializer or ad-hoc log could. Never rely on redaction to justify logging secrets.
     redact: {
-      paths: ['req.headers.authorization', 'req.headers.cookie', '*.password'],
+      paths: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.body',
+        '*.password',
+        '*.idToken',
+        '*.token',
+        '*.tokenHash',
+        // `*.` matches nested keys only, so top-level fields need their own paths.
+        'token',
+        'idToken',
+        'tokenHash',
+      ],
       censor: '[REDACTED]',
     },
     // Production must emit plain JSON lines (one object per line) for the log collector;

@@ -67,6 +67,8 @@ Version rules:
 - TypeScript strict; no `any` without a reason comment; ESLint and Prettier clean; files under ~300-400 lines; JSDoc on exported functions and classes; "why" comments only.
 - API: one Fastify plugin per route group with Zod schemas for request and response (`fastify-type-provider-zod`; env vars are validated with Zod in `src/config.ts`); `buildApp()` has no side effects (server start is in `server.ts`); relative imports use the `.js` extension (NodeNext).
 - API: no `import.meta` and no top-level `await`. The API runs as ESM but Jest compiles it to CommonJS with `@swc/jest`; ESLint `no-restricted-syntax` enforces this.
+- API: only repositories (`src/db/repositories`) and `runInTransaction` (`src/db/transaction.ts`) use `app.db.db`; routes and services never query directly. Failed queries leave that layer only as `DbError` (`src/errors/`).
+- API: errors live in `src/errors/` (`AppError` for expected failures, `DbError`, and the plugin with the error and 404 handlers); import them from `../errors/index.js`.
 - Mobile: screens in `src/screens`, pure logic in `src/utils`. Public config only through `EXPO_PUBLIC_*` vars (bundled into the app: never secrets). API base URL `EXPO_PUBLIC_API_URL` is a placeholder, not wired yet; the Android emulator reaches the host as `10.0.2.2`.
 - Mobile: a new native library (added with `npx expo install`) needs a new dev client build.
 

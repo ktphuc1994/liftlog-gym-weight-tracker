@@ -1,36 +1,42 @@
-import { STATUS_CODES } from 'node:http';
-import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import {
   serializerCompiler,
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
+import type { DestinationStream } from 'pino';
 import type { Config } from './config.js';
 import type { DbHandle } from './db/client.js';
 import type { Repositories } from './db/repositories/index.js';
+import { errorHandlerPlugin } from './errors/index.js';
 import { buildLoggerOptions, genReqId } from './lib/logger.js';
+import { authPlugin } from './plugins/auth.js';
 import { dbPlugin } from './plugins/db.js';
 import { healthRoutes } from './routes/health.js';
-
-/** Statuses that signal client or security problems worth more than `info`. */
-const WARN_STATUSES = new Set([401, 403, 429]);
 
 /** External dependencies of the app, injected so tests can replace them. */
 export interface AppDeps {
   db: DbHandle;
   repos: Repositories;
+  /** Clock used for session expiry. */
+  now: () => Date;
+  /** Where log lines go instead of stdout, so tests can read them. */
+  logStream?: DestinationStream;
 }
 
 /**
  * Builds the Fastify instance without listening (side-effect free, testable with `app.inject()`).
  *
  * @param config - Validated runtime configuration.
- * @param deps - Database handle and repositories; the handle is closed by `app.close()`.
+ * @param deps - Database handle, repositories and clock; the handle is closed by `app.close()`.
  * @returns The configured Fastify instance with hooks, handlers and routes registered.
  */
 export function buildApp(config: Config, deps: AppDeps): FastifyInstance {
   const app = Fastify({
-    logger: buildLoggerOptions(config),
+    logger: {
+      ...buildLoggerOptions(config),
+      ...(deps.logStream ? { stream: deps.logStream } : {}),
+    },
     // The request id is logged under `reqId` (Fastify's default log label), so no
     // `requestIdLogLabel` is set: that option is deprecated in Fastify 5.12.
     requestIdHeader: false,
@@ -42,7 +48,7 @@ export function buildApp(config: Config, deps: AppDeps): FastifyInstance {
   });
 
   // Zod schemas validate requests and serialize responses; validation failures reach the error
-  // handler below as 400 errors.
+  // handler as 400 errors.
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
@@ -50,33 +56,13 @@ export function buildApp(config: Config, deps: AppDeps): FastifyInstance {
     reply.header('x-request-id', request.id);
   });
 
-  app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply) => {
-    const statusCode = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
-    if (statusCode >= 500) {
-      request.log.error({ err: error }, 'request failed');
-      // Never leak internals in production; stacks are never returned in any environment.
-      const message = config.nodeEnv === 'production' ? 'Internal Server Error' : error.message;
-      return reply
-        .code(statusCode)
-        .send({ statusCode, error: STATUS_CODES[statusCode] ?? 'Internal Server Error', message });
-    }
-    const level = WARN_STATUSES.has(statusCode) ? 'warn' : 'info';
-    request.log[level]({ err: error }, 'request rejected');
-    return reply
-      .code(statusCode)
-      .send({ statusCode, error: STATUS_CODES[statusCode] ?? 'Error', message: error.message });
+  app.register(errorHandlerPlugin, { nodeEnv: config.nodeEnv });
+  app.register(dbPlugin, { db: deps.db, repos: deps.repos });
+  app.register(authPlugin, {
+    sessionIdleDays: config.sessionIdleDays,
+    sessionMaxDays: config.sessionMaxDays,
+    now: deps.now,
   });
-
-  app.setNotFoundHandler((request, reply) => {
-    request.log.info({ method: request.method, url: request.url }, 'route not found');
-    return reply.code(404).send({
-      statusCode: 404,
-      error: 'Not Found',
-      message: `Route ${request.method} ${request.url} not found`,
-    });
-  });
-
-  app.register(dbPlugin, deps);
 
   const zodApp = app.withTypeProvider<ZodTypeProvider>();
   zodApp.register(healthRoutes);

@@ -4,6 +4,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { buildApp, type AppDeps } from './app.js';
 import type { Config } from './config.js';
+import { AppError } from './errors/index.js';
 import { buildLoggerOptions, genReqId } from './lib/logger.js';
 
 const config = (overrides: Partial<Config> = {}): Config => ({
@@ -21,7 +22,8 @@ const config = (overrides: Partial<Config> = {}): Config => ({
 /** No test here queries the database, so an inert handle is enough. */
 const deps = (): AppDeps => ({
   db: { db: {} as AppDeps['db']['db'], close: async () => undefined },
-  repos: {},
+  repos: { sessions: {} as AppDeps['repos']['sessions'] },
+  now: () => new Date(),
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -47,6 +49,7 @@ describe('buildApp', () => {
       statusCode: 500,
       error: 'Internal Server Error',
       message: 'Internal Server Error',
+      code: 'INTERNAL_ERROR',
     });
     expect(response.body).not.toContain('stack');
     expect(response.body).not.toContain('secret internals');
@@ -79,7 +82,11 @@ describe('buildApp', () => {
 
     expect(ok.json()).toEqual({ limit: 5 });
     expect(bad.statusCode).toBe(400);
-    expect(bad.json()).toMatchObject({ statusCode: 400, error: 'Bad Request' });
+    expect(bad.json()).toMatchObject({
+      statusCode: 400,
+      error: 'Bad Request',
+      code: 'VALIDATION_ERROR',
+    });
     expect(bad.body).not.toContain('stack');
   });
 
@@ -96,6 +103,7 @@ describe('buildApp', () => {
       statusCode: 400,
       error: 'Bad Request',
       message: 'bad input',
+      code: 'BAD_REQUEST',
     });
   });
 
@@ -108,7 +116,50 @@ describe('buildApp', () => {
     const response = await app.inject({ method: 'GET', url: '/private' });
 
     expect(response.statusCode).toBe(401);
-    expect(response.json().message).toBe('no token');
+    expect(response.json()).toMatchObject({ message: 'no token', code: 'UNAUTHENTICATED' });
+    expect(response.headers['www-authenticate']).toBe('Bearer');
+  });
+
+  it.each([
+    ['an unsupported media type', 'application/xml', '<a/>', 415, 'UNSUPPORTED_MEDIA_TYPE'],
+    [
+      'a body that is too large',
+      'application/json',
+      `"${'a'.repeat(2_000_000)}"`,
+      413,
+      'PAYLOAD_TOO_LARGE',
+    ],
+    ['malformed JSON', 'application/json', '{', 400, 'BAD_REQUEST'],
+  ])('adds a code for %s', async (_label, contentType, payload, statusCode, code) => {
+    app = buildApp(config(), deps());
+    app.post('/echo', async () => ({}));
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/echo',
+      headers: { 'content-type': contentType },
+      payload,
+    });
+
+    expect(response.statusCode).toBe(statusCode);
+    expect(response.json()).toMatchObject({ statusCode, code });
+    expect(response.headers['www-authenticate']).toBeUndefined();
+  });
+
+  it.each([
+    [new AppError(503, 'UPSTREAM_UNAVAILABLE', 'try later'), 503, 'UPSTREAM_UNAVAILABLE'],
+    [new AppError(401, 'GOOGLE_TOKEN_INVALID', 'bad token'), 401, 'GOOGLE_TOKEN_INVALID'],
+    [Object.assign(new Error('forbidden'), { statusCode: 403 }), 403, 'HTTP_ERROR'],
+  ])('answers with the status and code of %s', async (error, statusCode, code) => {
+    app = buildApp(config({ nodeEnv: 'test' }), deps());
+    app.get('/fail', async () => {
+      throw error;
+    });
+
+    const response = await app.inject({ method: 'GET', url: '/fail' });
+
+    expect(response.statusCode).toBe(statusCode);
+    expect(response.json()).toMatchObject({ statusCode, code, message: error.message });
   });
 
   it('echoes a valid x-request-id', async () => {
@@ -150,6 +201,7 @@ describe('buildApp', () => {
       statusCode: 404,
       error: 'Not Found',
       message: 'Route GET /does-not-exist not found',
+      code: 'NOT_FOUND',
     });
   });
 

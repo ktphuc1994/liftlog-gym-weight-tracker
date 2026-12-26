@@ -27,6 +27,7 @@ describe('GET /health', () => {
       {
         db: { db: {} as DbHandle['db'], close: async () => undefined },
         repos: {} as Repositories,
+        verifyGoogleIdToken: jest.fn(),
         now: () => new Date(),
       },
     );

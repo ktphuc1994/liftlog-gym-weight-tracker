@@ -48,6 +48,26 @@ pnpm --filter @liftlog/mobile start:go           # expo start --go (Expo Go)
 
 Base URL `https://liftlog-api.khucthienphuc.name.vn`, health check at `/health`.
 
+## API: configuration and database
+
+For local development copy `apps/api/.env.example` to `apps/api/.env`; on the VPS set the same variables in the `.env` next to the compose file. The sign-in and database variables:
+
+| Variable            | Required | Meaning                                                                        |
+| ------------------- | -------- | ------------------------------------------------------------------------------ |
+| `DATABASE_URL`      | yes      | `postgres://` URL of the limited `liftlog` role                                |
+| `GOOGLE_CLIENT_IDS` | yes      | Accepted Google OAuth client IDs, comma-separated (today the Web client ID)    |
+| `SESSION_IDLE_DAYS` | no       | Days without use before a session expires (default 90, at most 365)            |
+| `SESSION_MAX_DAYS`  | no       | Longest life of a session after sign-in (default 365, at least the idle value) |
+
+Migrations are SQL files in `apps/api/drizzle/`. Nothing applies them at startup: run them by hand, before deploying an image that needs the new schema.
+
+```sh
+pnpm --filter @liftlog/api db:migrate       # local database, DATABASE_URL from apps/api/.env
+pnpm --filter @liftlog/api db:migrate:vps   # VPS database, DATABASE_URL from apps/api/.env.vps
+```
+
+Both read the URL from that file only, never from the shell. For the VPS, open an SSH tunnel first (`ssh -N -L 15432:127.0.0.1:5432 <user>@<vps>`) and point `.env.vps` at `127.0.0.1:15432`.
+
 ## API: Docker and VPS deploy
 
 The API ships as a public image `ghcr.io/ktphuc1994/liftlog-api` (no secrets inside; config only from env). The build context is the repo root.

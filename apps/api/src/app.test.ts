@@ -22,7 +22,8 @@ const config = (overrides: Partial<Config> = {}): Config => ({
 /** No test here queries the database, so an inert handle is enough. */
 const deps = (): AppDeps => ({
   db: { db: {} as AppDeps['db']['db'], close: async () => undefined },
-  repos: { sessions: {} as AppDeps['repos']['sessions'] },
+  repos: {} as AppDeps['repos'],
+  verifyGoogleIdToken: jest.fn(),
   now: () => new Date(),
 });
 
@@ -216,6 +217,45 @@ describe('buildApp', () => {
     });
 
     expect(response.json()).toEqual({ ip: '203.0.113.7' });
+  });
+});
+
+describe('errors raised before routing', () => {
+  it.each([
+    ['a malformed URL', '/%'],
+    ['an over-long route parameter', `/items/${'a'.repeat(101)}`],
+  ])('answers 400 BAD_REQUEST for %s and logs it at info', async (_label, url) => {
+    let logs = '';
+    const logStream = new Writable({
+      write(chunk, _encoding, callback) {
+        logs += String(chunk);
+        callback();
+      },
+    });
+    const app = buildApp(config({ logLevel: 'info' }), { ...deps(), logStream });
+    app.get('/items/:id', async () => ({}));
+
+    const response = await app.inject({
+      method: 'GET',
+      url,
+      headers: { 'x-request-id': 'abc-123' },
+    });
+    await app.close();
+
+    expect(response.statusCode).toBe(400);
+    expect(response.headers['x-request-id']).toBe('abc-123');
+    expect(response.json()).toEqual({
+      statusCode: 400,
+      error: 'Bad Request',
+      message: expect.any(String),
+      code: 'BAD_REQUEST',
+    });
+    const rejected = logs
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((line) => line['msg'] === 'request rejected');
+    expect(rejected).toMatchObject({ level: 30, reqId: 'abc-123' });
   });
 });
 

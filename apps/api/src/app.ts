@@ -8,17 +8,21 @@ import type { DestinationStream } from 'pino';
 import type { Config } from './config.js';
 import type { DbHandle } from './db/client.js';
 import type { Repositories } from './db/repositories/index.js';
-import { errorHandlerPlugin } from './errors/index.js';
+import { createFrameworkErrorHandler, errorHandlerPlugin } from './errors/index.js';
 import { buildLoggerOptions, genReqId } from './lib/logger.js';
 import { authPlugin } from './plugins/auth.js';
 import { dbPlugin } from './plugins/db.js';
+import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
+import { meRoutes } from './routes/me.js';
+import type { GoogleIdTokenVerifier } from './services/google.js';
 
 /** External dependencies of the app, injected so tests can replace them. */
 export interface AppDeps {
   db: DbHandle;
   repos: Repositories;
-  /** Clock used for session expiry. */
+  verifyGoogleIdToken: GoogleIdTokenVerifier;
+  /** Clock used for session expiry and login times. */
   now: () => Date;
   /** Where log lines go instead of stdout, so tests can read them. */
   logStream?: DestinationStream;
@@ -28,7 +32,7 @@ export interface AppDeps {
  * Builds the Fastify instance without listening (side-effect free, testable with `app.inject()`).
  *
  * @param config - Validated runtime configuration.
- * @param deps - Database handle, repositories and clock; the handle is closed by `app.close()`.
+ * @param deps - Database handle, repositories, Google verifier and clock; the handle is closed by `app.close()`.
  * @returns The configured Fastify instance with hooks, handlers and routes registered.
  */
 export function buildApp(config: Config, deps: AppDeps): FastifyInstance {
@@ -41,6 +45,8 @@ export function buildApp(config: Config, deps: AppDeps): FastifyInstance {
     // `requestIdLogLabel` is set: that option is deprecated in Fastify 5.12.
     requestIdHeader: false,
     genReqId,
+    // Errors raised before routing (malformed URL, over-long parameter) bypass the error handler.
+    frameworkErrors: createFrameworkErrorHandler(config.nodeEnv),
     // The API is reachable only from the nginx-proxy-manager Docker network, whose container IP
     // is dynamic, so a fixed allow-list would break on recreation. Revisit (restrict to the proxy
     // network CIDR) before adding rate limiting or any IP-based decision.
@@ -66,6 +72,11 @@ export function buildApp(config: Config, deps: AppDeps): FastifyInstance {
 
   const zodApp = app.withTypeProvider<ZodTypeProvider>();
   zodApp.register(healthRoutes);
+  zodApp.register(authRoutes, {
+    verifyGoogleIdToken: deps.verifyGoogleIdToken,
+    now: deps.now,
+  });
+  zodApp.register(meRoutes);
 
   return app;
 }

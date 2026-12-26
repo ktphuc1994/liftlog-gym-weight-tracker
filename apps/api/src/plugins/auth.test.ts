@@ -44,6 +44,7 @@ function setup(driver: Driver, nodeEnv: NodeEnv = 'test') {
     {
       db: { db, close: async () => undefined },
       repos: createRepositories(db),
+      verifyGoogleIdToken: jest.fn(),
       now: () => NOW,
       logStream,
     },

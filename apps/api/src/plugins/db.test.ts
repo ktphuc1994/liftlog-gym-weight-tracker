@@ -13,13 +13,13 @@ const fakeHandle = (): DbHandle => ({
 });
 
 describe('dbPlugin', () => {
-  it('decorates the root instance and closes the database with the app', async () => {
+  it('decorates only the repositories and closes the database with the app', async () => {
     const db = fakeHandle();
     const app = Fastify();
     app.register(dbPlugin, { db, repos });
     await app.ready();
 
-    expect(app.db).toBe(db);
+    expect(app.hasDecorator('db')).toBe(false);
     expect(app.repos).toBe(repos);
     expect(db.close).not.toHaveBeenCalled();
 
@@ -36,10 +36,15 @@ describe('dbPlugin', () => {
       databaseUrl: 'postgres://user:pass@db.invalid:5432/test',
       googleClientIds: ['client-id'],
     };
-    const app = buildApp(config, { db, repos, now: () => new Date() });
+    const app = buildApp(config, {
+      db,
+      repos,
+      verifyGoogleIdToken: jest.fn(),
+      now: () => new Date(),
+    });
     await app.ready();
 
-    expect(app.db).toBe(db);
+    expect(app.repos).toBe(repos);
 
     await app.close();
 

@@ -29,6 +29,9 @@ const id = () =>
 /** A `timestamptz NOT NULL` column. */
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true }).notNull();
 
+/** Unique constraint that allows one identity per provider account. */
+export const IDENTITY_UNIQUE_CONSTRAINT = 'identities_provider_subject_unique';
+
 /** One person using the app. Profile fields are copied from the sign-in provider. */
 export const users = pgTable('users', {
   id: id(),
@@ -54,7 +57,7 @@ export const identities = pgTable(
     lastLoginAt: timestamptz('last_login_at').defaultNow(),
   },
   (table) => [
-    unique('identities_provider_subject_unique').on(table.provider, table.subject),
+    unique(IDENTITY_UNIQUE_CONSTRAINT).on(table.provider, table.subject),
     index('identities_user_id_idx').on(table.userId),
     // The `enum` above only types the column; this enforces the same list in the database.
     check('identities_provider_check', sql`${table.provider} in ('google')`),

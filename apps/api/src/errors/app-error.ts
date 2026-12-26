@@ -19,13 +19,16 @@ export class AppError extends Error {
    * @param statusCode - HTTP status of the response.
    * @param code - Machine-readable code of the response body.
    * @param message - Human-readable message; must not contain secrets or personal data.
+   * @param options - Standard error options. A `cause` is logged with the error (never sent to
+   *   clients), so it must not contain secrets either.
    */
   constructor(
     readonly statusCode: number,
     readonly code: ErrorCode,
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'AppError';
   }
 }

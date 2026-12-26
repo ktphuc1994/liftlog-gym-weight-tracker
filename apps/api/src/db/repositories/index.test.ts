@@ -7,7 +7,7 @@ const tokenHash = Buffer.alloc(32);
 
 describe('createRepositories', () => {
   it('rejects every repository method with a DbError when its query fails', async () => {
-    const { sessions } = createRepositories(
+    const { sessions, users } = createRepositories(
       drizzle(async () => {
         throw Object.assign(new Error('SECRET-MESSAGE'), { code: '57P01' });
       }),
@@ -31,7 +31,21 @@ describe('createRepositories', () => {
       deleteExpiredForUser: () => sessions.deleteExpiredForUser('user-1', now),
     };
 
-    for (const call of Object.values(calls)) {
+    const key = { provider: 'google' as const, subject: 'sub-1' };
+    const profile = { email: 'a@example.com', displayName: null, avatarUrl: null };
+    // The two transactional methods are covered in users.test.ts: pg-proxy has no transactions.
+    const userCalls: Record<keyof typeof users, () => Promise<unknown>> = {
+      findIdentity: () => users.findIdentity(key),
+      createWithIdentity: () => users.createWithIdentity(key, profile),
+      recordLogin: () => users.recordLogin({ id: 'identity-1', userId: 'user-1' }, profile, now),
+      findById: () => users.findById('user-1'),
+      deleteById: () => users.deleteById('user-1'),
+    };
+    const { createWithIdentity, recordLogin, ...queries } = userCalls;
+
+    await expect(createWithIdentity()).rejects.toThrow();
+    await expect(recordLogin()).rejects.toThrow();
+    for (const call of [...Object.values(calls), ...Object.values(queries)]) {
       await expect(call()).rejects.toBeInstanceOf(DbError);
     }
   });

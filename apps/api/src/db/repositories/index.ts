@@ -1,10 +1,12 @@
 import { toDbError } from '../../errors/index.js';
 import type { Database } from '../client.js';
 import { createSessionRepository, type SessionRepository } from './sessions.js';
+import { createUserRepository, type UserRepository } from './users.js';
 
 /** Data access objects injected into the app. Their methods reject with `DbError`. */
 export interface Repositories {
   sessions: SessionRepository;
+  users: UserRepository;
 }
 
 type AsyncMethod = (...args: unknown[]) => Promise<unknown>;
@@ -33,5 +35,8 @@ function withDbErrors<T extends object>(repository: T): T {
  * @returns The repositories.
  */
 export function createRepositories(db: Database): Repositories {
-  return { sessions: withDbErrors(createSessionRepository(db)) };
+  return {
+    sessions: withDbErrors(createSessionRepository(db)),
+    users: withDbErrors(createUserRepository(db)),
+  };
 }

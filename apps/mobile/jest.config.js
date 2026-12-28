@@ -9,7 +9,8 @@ module.exports = {
   clearMocks: true,
   restoreMocks: true,
   coverageProvider: 'v8',
-  collectCoverageFrom: ['src/**/*.{ts,tsx}', '!src/**/*.test.{ts,tsx}'],
+  // src/test holds shared test helpers, not app code.
+  collectCoverageFrom: ['src/**/*.{ts,tsx}', '!src/**/*.test.{ts,tsx}', '!src/test/**'],
   coverageThreshold: {
     global: { lines: 80, branches: 80, functions: 80, statements: 80 },
   },

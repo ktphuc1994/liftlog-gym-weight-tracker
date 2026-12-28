@@ -34,6 +34,9 @@ Run from the repo root unless noted. All scripts below exist in the `package.jso
 | Build                                 | `pnpm build` (only the API has a `build` script) or `pnpm --filter @liftlog/api build` |
 | Format                                | `pnpm format` (write) / `pnpm format:check`                                            |
 | Mobile checks (in `apps/mobile`)      | `npx expo-doctor`, `npx expo export --platform android --output-dir dist`              |
+| DB: new migration (ask the dev first) | `pnpm --filter @liftlog/api db:generate --name <snake_case_purpose>`                   |
+| DB: migrate local (ask the dev first) | `pnpm --filter @liftlog/api db:migrate` (`DATABASE_URL` from `apps/api/.env` only)     |
+| DB: migrate VPS (ask the dev first)   | `pnpm --filter @liftlog/api db:migrate:vps` (from `apps/api/.env.vps` only)            |
 
 Package names: `@liftlog/api`, `@liftlog/mobile`.
 
@@ -43,18 +46,18 @@ Never run `eas login/init/build/submit`, push to GHCR or touch the VPS, Play Con
 
 ## Tech stack and versions
 
-| Item           | Version / choice                                                                                                                                                                                                                        |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node           | 24 (`.nvmrc`, `engines >=24 <25`)                                                                                                                                                                                                       |
-| pnpm           | 12.29.0 (`packageManager`); isolated linker (default); settings and `allowBuilds` in `pnpm-workspace.yaml`, no `.npmrc`                                                                                                                 |
-| TypeScript     | ~6.0.3 (root only), strict                                                                                                                                                                                                              |
-| API            | Fastify ^5.12.8, built-in pino ^10.4.0 logging (`pino-pretty` dev only), Zod ^4.6 for env and route validation via `fastify-type-provider-zod` ^7, ESM, `tsc` build to `dist/`                                                          |
-| Mobile         | Expo SDK 58 (`expo ~58.1.2`), React Native 0.88.2, React 19.3.0, `expo-dev-client ~58.0.22`                                                                                                                                             |
-| Tests          | Jest 30; API `@swc/jest`; mobile `jest-expo` + React Native Testing Library                                                                                                                                                             |
-| Lint / format  | ESLint ^9.39 (one shared flat config) + Prettier ^3.10                                                                                                                                                                                  |
-| Image / deploy | public GHCR image `ghcr.io/ktphuc1994/liftlog-api`, VPS with docker compose, nginx-proxy-manager                                                                                                                                        |
-| Database       | PostgreSQL in its own compose project on the VPS (outside this repo; `postgres` network, `127.0.0.1:5432`, DBeaver via SSH tunnel); the API joins that network but does not use a database yet (ORM, migrations decided in the DB plan) |
-| Mobile builds  | EAS: `development` (dev client APK), `preview` (APK), `production` (`.aab`, Play internal track)                                                                                                                                        |
+| Item           | Version / choice                                                                                                                                                                                                                                                                                                 |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node           | 24 (`.nvmrc`, `engines >=24 <25`)                                                                                                                                                                                                                                                                                |
+| pnpm           | 12.29.0 (`packageManager`); isolated linker (default); settings and `allowBuilds` in `pnpm-workspace.yaml`, no `.npmrc`                                                                                                                                                                                          |
+| TypeScript     | ~6.0.3 (root only), strict                                                                                                                                                                                                                                                                                       |
+| API            | Fastify ^5.12.8, built-in pino ^10.4.0 logging (`pino-pretty` dev only), Zod ^4.6 for env and route validation via `fastify-type-provider-zod` ^7, `fastify-plugin` ^6, Google ID token verification with `google-auth-library` ^11.4.1, ESM, `tsc` build to `dist/`                                             |
+| Mobile         | Expo SDK 58 (`expo ~58.1.2`), React Native 0.88.2, React 19.3.0, `expo-dev-client ~58.0.22`                                                                                                                                                                                                                      |
+| Tests          | Jest 30; API `@swc/jest`; mobile `jest-expo` + React Native Testing Library                                                                                                                                                                                                                                      |
+| Lint / format  | ESLint ^9.39 (one shared flat config) + Prettier ^3.10                                                                                                                                                                                                                                                           |
+| Image / deploy | public GHCR image `ghcr.io/ktphuc1994/liftlog-api`, VPS with docker compose, nginx-proxy-manager                                                                                                                                                                                                                 |
+| Database       | PostgreSQL 19 in its own compose project on the VPS (outside this repo; `postgres` network, `127.0.0.1:5432`, DBeaver via SSH tunnel); the API uses Drizzle ORM 0.45.4 on `pg` 8.23.1; SQL migrations from drizzle-kit 0.31.11 are committed in `apps/api/drizzle/` and applied by the dev (no startup migrator) |
+| Mobile builds  | EAS: `development` (dev client APK), `preview` (APK), `production` (`.aab`, Play internal track)                                                                                                                                                                                                                 |
 
 Version rules:
 
@@ -67,6 +70,8 @@ Version rules:
 - TypeScript strict; no `any` without a reason comment; ESLint and Prettier clean; files under ~300-400 lines; JSDoc on exported functions and classes; "why" comments only.
 - API: one Fastify plugin per route group with Zod schemas for request and response (`fastify-type-provider-zod`; env vars are validated with Zod in `src/config.ts`); `buildApp()` has no side effects (server start is in `server.ts`); relative imports use the `.js` extension (NodeNext).
 - API: no `import.meta` and no top-level `await`. The API runs as ESM but Jest compiles it to CommonJS with `@swc/jest`; ESLint `no-restricted-syntax` enforces this.
+- API: only repositories (`src/db/repositories`) and `runInTransaction` (`src/db/transaction.ts`) use the Drizzle database (`db.db` from `src/db/client.ts`); routes and services never query directly. Failed queries leave that layer only as `DbError` (`src/errors/`).
+- API: errors live in `src/errors/` (`AppError` for expected failures, `DbError`, and the plugin with the error and 404 handlers); import them from `../errors/index.js`.
 - Mobile: screens in `src/screens`, pure logic in `src/utils`. Public config only through `EXPO_PUBLIC_*` vars (bundled into the app: never secrets). API base URL `EXPO_PUBLIC_API_URL` is a placeholder, not wired yet; the Android emulator reaches the host as `10.0.2.2`.
 - Mobile: a new native library (added with `npx expo install`) needs a new dev client build.
 
@@ -109,7 +114,7 @@ Personal project: no AI-use restrictions beyond never committing secrets (`.env`
 
 - Release-branch flow: short-lived feature branches off the current release branch (now `release/v1.0.0`), pull requests to that release branch. Production is deployed from the release branch; after the production release it is merged to `main` with a pull request. `main` stays the GitHub default branch, so pick the release branch as the PR base.
 - Commit format: Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`, `ci:`), e.g. `feat(api): add machines route`.
-- Who commits: the agent may commit after the reviewer. Push: never by the agent; the dev pushes.
+- Who commits: the agent commits only after the reviewer and after the dev has reviewed the code and says commit (until then the changes stay staged). Push: never by the agent; the dev pushes.
 - Git account: Robin Khuc / khucthienphuc@gmail.com (global config).
 
 ## Remote test (QAT/UAT)

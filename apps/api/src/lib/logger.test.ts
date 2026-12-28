@@ -1,9 +1,10 @@
 import type { IncomingMessage } from 'node:http';
-import { stdTimeFunctions } from 'pino';
-import { DEFAULT_CONFIG, type Config } from '../config.js';
+import { Writable } from 'node:stream';
+import { pino, stdTimeFunctions } from 'pino';
+import { DEFAULT_CONFIG, type LoggingConfig } from '../config.js';
 import { buildLoggerOptions, createLogger, genReqId } from './logger.js';
 
-const testConfig: Config = { ...DEFAULT_CONFIG, logLevel: 'info', nodeEnv: 'test' };
+const testConfig: LoggingConfig = { ...DEFAULT_CONFIG, logLevel: 'info', nodeEnv: 'test' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const reqWith = (id?: string | string[]): IncomingMessage =>
@@ -15,11 +16,38 @@ describe('buildLoggerOptions', () => {
     expect(buildLoggerOptions(testConfig).level).toBe('info');
   });
 
-  it('redacts authorization, cookie and password fields', () => {
+  it('redacts headers, the request body, passwords and tokens', () => {
     expect(buildLoggerOptions(testConfig).redact).toEqual({
-      paths: ['req.headers.authorization', 'req.headers.cookie', '*.password'],
+      paths: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.body',
+        '*.password',
+        '*.idToken',
+        '*.token',
+        '*.tokenHash',
+        'token',
+        'idToken',
+        'tokenHash',
+      ],
       censor: '[REDACTED]',
     });
+  });
+
+  it.each(['token', 'idToken', 'tokenHash'])('writes no value of a %s field', (key) => {
+    let output = '';
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        output += String(chunk);
+        callback();
+      },
+    });
+    const logger = pino(buildLoggerOptions(testConfig), stream);
+
+    logger.info({ [key]: 'SECRET-TOP', nested: { [key]: 'SECRET-NESTED' } });
+
+    expect(output).not.toContain('SECRET');
+    expect(JSON.parse(output)).toMatchObject({ [key]: '[REDACTED]' });
   });
 
   it('sets service and env base fields and ISO time', () => {
@@ -68,6 +96,19 @@ describe('createLogger', () => {
       service: 'liftlog-api',
     });
     expect(createLogger().level).toBeDefined();
+  });
+
+  it('honours LOG_LEVEL when the database variables are missing', () => {
+    const original = { level: process.env['LOG_LEVEL'], url: process.env['DATABASE_URL'] };
+    process.env['LOG_LEVEL'] = 'trace';
+    delete process.env['DATABASE_URL'];
+    try {
+      expect(createLogger().level).toBe('trace');
+    } finally {
+      if (original.level === undefined) delete process.env['LOG_LEVEL'];
+      else process.env['LOG_LEVEL'] = original.level;
+      if (original.url !== undefined) process.env['DATABASE_URL'] = original.url;
+    }
   });
 
   it('falls back to defaults when the environment is invalid', () => {

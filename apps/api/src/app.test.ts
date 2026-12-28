@@ -2,8 +2,9 @@ import { Writable } from 'node:stream';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { buildApp } from './app.js';
+import { buildApp, type AppDeps } from './app.js';
 import type { Config } from './config.js';
+import { AppError } from './errors/index.js';
 import { buildLoggerOptions, genReqId } from './lib/logger.js';
 
 const config = (overrides: Partial<Config> = {}): Config => ({
@@ -11,7 +12,19 @@ const config = (overrides: Partial<Config> = {}): Config => ({
   host: '0.0.0.0',
   logLevel: 'silent',
   nodeEnv: 'production',
+  databaseUrl: 'postgres://user:pass@db.invalid:5432/test',
+  googleClientIds: ['client-id'],
+  sessionIdleDays: 90,
+  sessionMaxDays: 365,
   ...overrides,
+});
+
+/** No test here queries the database, so an inert handle is enough. */
+const deps = (): AppDeps => ({
+  db: { db: {} as AppDeps['db']['db'], close: async () => undefined },
+  repos: {} as AppDeps['repos'],
+  verifyGoogleIdToken: jest.fn(),
+  now: () => new Date(),
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -24,7 +37,7 @@ describe('buildApp', () => {
   });
 
   it('returns a generic 500 JSON without a stack in production', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
     app.get('/boom', async () => {
       throw new Error('secret internals');
     });
@@ -37,13 +50,14 @@ describe('buildApp', () => {
       statusCode: 500,
       error: 'Internal Server Error',
       message: 'Internal Server Error',
+      code: 'INTERNAL_ERROR',
     });
     expect(response.body).not.toContain('stack');
     expect(response.body).not.toContain('secret internals');
   });
 
   it('includes the original message but no stack for 5xx outside production', async () => {
-    app = buildApp(config({ nodeEnv: 'test' }));
+    app = buildApp(config({ nodeEnv: 'test' }), deps());
     app.get('/boom', async () => {
       throw new Error('details');
     });
@@ -55,7 +69,7 @@ describe('buildApp', () => {
   });
 
   it('rejects a request failing Zod validation with a safe 400', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
     app
       .withTypeProvider<ZodTypeProvider>()
       .get(
@@ -69,12 +83,16 @@ describe('buildApp', () => {
 
     expect(ok.json()).toEqual({ limit: 5 });
     expect(bad.statusCode).toBe(400);
-    expect(bad.json()).toMatchObject({ statusCode: 400, error: 'Bad Request' });
+    expect(bad.json()).toMatchObject({
+      statusCode: 400,
+      error: 'Bad Request',
+      code: 'VALIDATION_ERROR',
+    });
     expect(bad.body).not.toContain('stack');
   });
 
   it('keeps the message of a 4xx error', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
     app.get('/bad', async () => {
       throw Object.assign(new Error('bad input'), { statusCode: 400 });
     });
@@ -86,11 +104,12 @@ describe('buildApp', () => {
       statusCode: 400,
       error: 'Bad Request',
       message: 'bad input',
+      code: 'BAD_REQUEST',
     });
   });
 
   it('answers 401 as a client error with its own message', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
     app.get('/private', async () => {
       throw Object.assign(new Error('no token'), { statusCode: 401 });
     });
@@ -98,11 +117,54 @@ describe('buildApp', () => {
     const response = await app.inject({ method: 'GET', url: '/private' });
 
     expect(response.statusCode).toBe(401);
-    expect(response.json().message).toBe('no token');
+    expect(response.json()).toMatchObject({ message: 'no token', code: 'UNAUTHENTICATED' });
+    expect(response.headers['www-authenticate']).toBe('Bearer');
+  });
+
+  it.each([
+    ['an unsupported media type', 'application/xml', '<a/>', 415, 'UNSUPPORTED_MEDIA_TYPE'],
+    [
+      'a body that is too large',
+      'application/json',
+      `"${'a'.repeat(2_000_000)}"`,
+      413,
+      'PAYLOAD_TOO_LARGE',
+    ],
+    ['malformed JSON', 'application/json', '{', 400, 'BAD_REQUEST'],
+  ])('adds a code for %s', async (_label, contentType, payload, statusCode, code) => {
+    app = buildApp(config(), deps());
+    app.post('/echo', async () => ({}));
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/echo',
+      headers: { 'content-type': contentType },
+      payload,
+    });
+
+    expect(response.statusCode).toBe(statusCode);
+    expect(response.json()).toMatchObject({ statusCode, code });
+    expect(response.headers['www-authenticate']).toBeUndefined();
+  });
+
+  it.each([
+    [new AppError(503, 'UPSTREAM_UNAVAILABLE', 'try later'), 503, 'UPSTREAM_UNAVAILABLE'],
+    [new AppError(401, 'GOOGLE_TOKEN_INVALID', 'bad token'), 401, 'GOOGLE_TOKEN_INVALID'],
+    [Object.assign(new Error('forbidden'), { statusCode: 403 }), 403, 'HTTP_ERROR'],
+  ])('answers with the status and code of %s', async (error, statusCode, code) => {
+    app = buildApp(config({ nodeEnv: 'test' }), deps());
+    app.get('/fail', async () => {
+      throw error;
+    });
+
+    const response = await app.inject({ method: 'GET', url: '/fail' });
+
+    expect(response.statusCode).toBe(statusCode);
+    expect(response.json()).toMatchObject({ statusCode, code, message: error.message });
   });
 
   it('echoes a valid x-request-id', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
 
     const response = await app.inject({
       method: 'GET',
@@ -117,7 +179,7 @@ describe('buildApp', () => {
     ['no header', undefined],
     ['an invalid header', 'bad id!'],
   ])('generates a UUID request id for %s', async (_label, header) => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
 
     const response = await app.inject({
       method: 'GET',
@@ -129,7 +191,7 @@ describe('buildApp', () => {
   });
 
   it('returns a JSON 404 with the request id for unknown routes', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
 
     const response = await app.inject({ method: 'GET', url: '/does-not-exist' });
 
@@ -140,11 +202,12 @@ describe('buildApp', () => {
       statusCode: 404,
       error: 'Not Found',
       message: 'Route GET /does-not-exist not found',
+      code: 'NOT_FOUND',
     });
   });
 
   it('trusts the proxy: request.ip comes from x-forwarded-for', async () => {
-    app = buildApp(config());
+    app = buildApp(config(), deps());
     app.get('/ip', async (request) => ({ ip: request.ip }));
 
     const response = await app.inject({
@@ -154,6 +217,45 @@ describe('buildApp', () => {
     });
 
     expect(response.json()).toEqual({ ip: '203.0.113.7' });
+  });
+});
+
+describe('errors raised before routing', () => {
+  it.each([
+    ['a malformed URL', '/%'],
+    ['an over-long route parameter', `/items/${'a'.repeat(101)}`],
+  ])('answers 400 BAD_REQUEST for %s and logs it at info', async (_label, url) => {
+    let logs = '';
+    const logStream = new Writable({
+      write(chunk, _encoding, callback) {
+        logs += String(chunk);
+        callback();
+      },
+    });
+    const app = buildApp(config({ logLevel: 'info' }), { ...deps(), logStream });
+    app.get('/items/:id', async () => ({}));
+
+    const response = await app.inject({
+      method: 'GET',
+      url,
+      headers: { 'x-request-id': 'abc-123' },
+    });
+    await app.close();
+
+    expect(response.statusCode).toBe(400);
+    expect(response.headers['x-request-id']).toBe('abc-123');
+    expect(response.json()).toEqual({
+      statusCode: 400,
+      error: 'Bad Request',
+      message: expect.any(String),
+      code: 'BAD_REQUEST',
+    });
+    const rejected = logs
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((line) => line['msg'] === 'request rejected');
+    expect(rejected).toMatchObject({ level: 30, reqId: 'abc-123' });
   });
 });
 

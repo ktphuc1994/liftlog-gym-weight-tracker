@@ -6,6 +6,9 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { buildApp } from '../app.js';
+import { DEFAULT_CONFIG } from '../config.js';
+import type { DbHandle } from '../db/client.js';
+import type { Repositories } from '../db/repositories/index.js';
 import { buildLoggerOptions } from '../lib/logger.js';
 import { healthRoutes } from './health.js';
 
@@ -13,7 +16,21 @@ describe('GET /health', () => {
   let app: FastifyInstance;
 
   beforeEach(() => {
-    app = buildApp({ port: 3000, host: '0.0.0.0', logLevel: 'silent', nodeEnv: 'test' });
+    app = buildApp(
+      {
+        ...DEFAULT_CONFIG,
+        logLevel: 'silent',
+        nodeEnv: 'test',
+        databaseUrl: 'postgres://user:pass@db.invalid:5432/test',
+        googleClientIds: ['client-id'],
+      },
+      {
+        db: { db: {} as DbHandle['db'], close: async () => undefined },
+        repos: {} as Repositories,
+        verifyGoogleIdToken: jest.fn(),
+        now: () => new Date(),
+      },
+    );
   });
 
   afterEach(async () => {

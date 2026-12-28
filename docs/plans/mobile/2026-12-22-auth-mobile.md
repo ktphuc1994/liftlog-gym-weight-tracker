@@ -81,7 +81,7 @@ Base URL: `EXPO_PUBLIC_API_URL`. JSON bodies. Authenticated = `Authorization: Be
 
 | Endpoint | Request | Response | Errors (`code`) | Auth |
 | --- | --- | --- | --- | --- |
-| `POST /auth/google` | `{ "idToken": string }` (1-4096 chars) | `200 { "token": string, "expiresAt": string (ISO 8601), "user": UserDto }` | 400 `VALIDATION_ERROR`; 401 `GOOGLE_TOKEN_INVALID`; 401 `EMAIL_NOT_VERIFIED`; 503 `UPSTREAM_UNAVAILABLE` | none |
+| `POST /auth/google` | `{ "idToken": string }` (1-4096 chars) | `200 { "token": string, "expiresAt": string (ISO 8601), "user": UserDto }` | 400 `VALIDATION_ERROR`; 401 `GOOGLE_TOKEN_INVALID`; 401 `EMAIL_NOT_VERIFIED` (also a verified Google token with no `email` claim, treated as unverified); 503 `UPSTREAM_UNAVAILABLE` | none |
 | `POST /auth/logout` | no body | `204` | 401 `UNAUTHENTICATED` / `SESSION_EXPIRED` | Bearer |
 | `POST /auth/logout-all` | no body | `204` | 401 `UNAUTHENTICATED` / `SESSION_EXPIRED` | Bearer |
 | `GET /me` | — | `200 UserDto` | 401 `UNAUTHENTICATED` / `SESSION_EXPIRED` | Bearer |
@@ -153,6 +153,7 @@ No shared color declarations exist (styles are inline in `StyleSheet.create`); s
 ### Phase M2 — Auth state, API client, session bootstrap
 **Status:** Approved
 - [ ] `src/utils/env.ts`, `src/api/*`, `src/auth/storage.ts`, `src/auth/googleSignIn.ts`, `src/utils/authState.ts`, `src/auth/AuthContext.tsx` per Design (FR-4 offline start from the cached snapshot; retry on `AppState` `active` and after any other successful API call, MQ-6).
+- `POST /auth/logout`, `POST /auth/logout-all` and `DELETE /me` take no body, so the client sends no `content-type` header on them (Fastify answers 400 to `content-type: application/json` with an empty body).
 - [ ] `App.tsx` wraps in `AuthProvider` and switches screens; Login/Home are minimal placeholders until M3.
 - [ ] Tests: env (present, missing, trailing slash); API client (200, 204, each error `code`, non-JSON error body, network failure, timeout, Authorization header set only with a token); auth API functions (paths, methods, bodies); storage wrapper with `expo-secure-store` mocked; google wrapper with the library mocked (success, cancel, Play Services missing, error); reducer transitions; provider bootstrap (no token, guest, token + snapshot + 200 refreshes snapshot, token + 401 clears storage, token + network error keeps signed in, retry on foreground and after another successful call, corrupt snapshot); sign out with network failure still clears; guest → Google success removes the guest flag.
 - [ ] **Verify:** `pnpm --filter @liftlog/mobile lint`; `typecheck`; `test:coverage` (≥ 80%); `npx expo export --platform android --output-dir dist`.

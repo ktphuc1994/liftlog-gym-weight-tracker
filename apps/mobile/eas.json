@@ -9,18 +9,29 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "1018191036278-acvibglqf69nm1k7etd74hsplu8g9pqt.apps.googleusercontent.com"
       }
     },
     "preview": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://liftlog-api.khucthienphuc.name.vn",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "1018191036278-acvibglqf69nm1k7etd74hsplu8g9pqt.apps.googleusercontent.com"
       }
     },
     "production": {
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://liftlog-api.khucthienphuc.name.vn",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "1018191036278-acvibglqf69nm1k7etd74hsplu8g9pqt.apps.googleusercontent.com"
       }
     }
   },

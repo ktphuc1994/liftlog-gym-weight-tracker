@@ -31,18 +31,31 @@ pnpm format             # prettier --write .
 pnpm format:check       # prettier --check .
 ```
 
-## Mobile: dev client vs Expo Go
+## Mobile: configuration and dev client
 
-`apps/mobile` has `expo-dev-client` installed.
+Copy `apps/mobile/.env.example` to `apps/mobile/.env` and fill it in. Both values are required and are bundled into the app, so never put secrets there.
+
+| Variable                           | Meaning                                                                                         |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_API_URL`              | API base URL (see below)                                                                        |
+| `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | Google OAuth client ID of type "Web application"; also list it in the API's `GOOGLE_CLIENT_IDS` |
+
+For a local API, `EXPO_PUBLIC_API_URL` depends on where the app runs:
+
+- Android emulator: `http://10.0.2.2:3000`.
+- Physical phone: the PC's LAN IP, for example `http://192.168.x.x:3000`, with the phone and the PC on the same network.
+
+Where the values come from:
+
+- Dev client: loads its JavaScript and the `EXPO_PUBLIC_*` values from the local Metro server, which reads `apps/mobile/.env`. Restart Metro after editing that file.
+- EAS `preview` and `production` builds: bundle the JavaScript and take the values from the `env` block of their profile in `apps/mobile/eas.json`.
 
 ```sh
 pnpm --filter @liftlog/mobile start:dev-client   # expo start --dev-client (development build)
-pnpm --filter @liftlog/mobile start:go           # expo start --go (Expo Go)
 ```
 
-- Dev client: build the APK once with `eas build -p android --profile development`, install it, then start Metro with `start:dev-client`. Rebuild it when native dependencies change.
-- Expo Go: convenient while the app has no custom native code.
-- `EXPO_PUBLIC_API_URL` is in `apps/mobile/.env.example` (placeholder, not wired yet).
+- Dev client: build the APK once with `eas build -p android --profile development`, install it, then start Metro with `start:dev-client`. Build and install it again after adding a native library.
+- Expo Go cannot run the app: the Google sign-in library creates its native object as soon as it is imported. The app has no Expo Go script.
 
 ## Production API
 

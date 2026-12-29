@@ -25,7 +25,6 @@ Run from the repo root unless noted. All scripts below exist in the `package.jso
 | API run built output                  | `pnpm --filter @liftlog/api build` then `pnpm --filter @liftlog/api start`             |
 | Mobile Metro (plain)                  | `pnpm --filter @liftlog/mobile start`                                                  |
 | Mobile Metro for the dev client build | `pnpm --filter @liftlog/mobile start:dev-client`                                       |
-| Mobile Metro for Expo Go              | `pnpm --filter @liftlog/mobile start:go`                                               |
 | Lint                                  | `pnpm lint` (one app: `pnpm --filter <name> lint`)                                     |
 | Typecheck                             | `pnpm typecheck`                                                                       |
 | Test                                  | `pnpm test` (`jest --maxWorkers=50%` per app)                                          |
@@ -97,7 +96,7 @@ Version rules:
 | Environment       | URL                                                            | Notes                                                                                                                                                                                          |
 | ----------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Local API         | `http://localhost:3000`                                        | `apps/api/.env` from `.env.example`; `pnpm --filter @liftlog/api dev` loads `apps/api/.env` if present, then the tracked `apps/api/.env.development` last (`NODE_ENV=development`, no secrets) |
-| Local mobile      | Expo Go or dev client on phone/emulator                        | `apps/mobile/.env` from `.env.example` (`EXPO_PUBLIC_API_URL`)                                                                                                                                 |
+| Local mobile      | Dev client on phone/emulator (Expo Go cannot run the app)      | `apps/mobile/.env` from `.env.example` (`EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`)                                                                                             |
 | Production API    | `https://liftlog-api.khucthienphuc.name.vn` (health `/health`) | VPS, `apps/api/docker-compose.yml`, public GHCR image, behind nginx-proxy-manager                                                                                                              |
 | Production mobile | Google Play internal track                                     | Built with EAS                                                                                                                                                                                 |
 

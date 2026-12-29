@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// Types of the API contract. The app declares its own copy: there is no shared package.
+// Types of the auth API contract. The app declares its own copy: there is no shared package.
 
 /** The signed-in user as the API returns it. Unknown fields are dropped. */
 export const userDtoSchema = z.object({

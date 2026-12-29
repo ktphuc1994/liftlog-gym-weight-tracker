@@ -1,12 +1,15 @@
 import { act, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 
+import { apiRequest } from '../api/client';
+
 import {
   TOKEN,
   fresh,
   freshDto,
   fake,
   setupFakes,
+  type Route,
   storeSession,
   renderAuth,
   expectState,
@@ -149,6 +152,96 @@ describe('sign out and delete account', () => {
     expect(fake.store.get(TOKEN)).toBe('t');
     expect(rendered.result.current.state.status).toBe('signedIn');
     expect(google.revokeAccess).not.toHaveBeenCalled();
+  });
+
+  /** Holds back the answer of a call until `respond` is called. */
+  function holdBack(key: string): (route: Route) => Promise<void> {
+    let resolve: (route: Route) => void = () => {};
+    fake.routes[key] = new Promise<Route>((done) => (resolve = done));
+    return (route) => act(async () => resolve(route));
+  }
+
+  it.each([
+    ['a success', { status: 200, body: freshDto }],
+    ['no network', 'offline' as const],
+  ])('ignores a GET /me that ends with %s after the sign-out', async (_label, route) => {
+    storeSession();
+    const respond = holdBack('GET /me');
+    const rendered = await renderAuth();
+    await waitFor(() => expect(meCalls()).toBe(1));
+
+    await act(() => rendered.result.current.signOut());
+    await respond(route);
+    await act(async () => fake.onAppState('active'));
+
+    expect(rendered.result.current.state).toEqual({ status: 'signedOut' });
+    expect(fake.store.size).toBe(0);
+    expect(meCalls()).toBe(1);
+  });
+
+  it('revokes Google access only after DELETE /me answered', async () => {
+    const rendered = await renderSignedIn();
+    const respond = holdBack('DELETE /me');
+    let deletion: Promise<void> = Promise.resolve();
+
+    await act(async () => {
+      deletion = rendered.result.current.deleteAccount();
+    });
+    expect(fake.calls).toContain('DELETE /me');
+    expect(google.revokeAccess).not.toHaveBeenCalled();
+
+    await respond({ status: 204 });
+    await act(() => deletion);
+
+    expect(google.revokeAccess).toHaveBeenCalledWith('a@b.c');
+  });
+
+  it('signs out without revoking when DELETE /me gets a 401', async () => {
+    const rendered = await renderSignedIn();
+    fake.routes['DELETE /me'] = { status: 401 };
+
+    await act(async () => {
+      await expect(rendered.result.current.deleteAccount()).rejects.toThrow();
+    });
+
+    await expectState(rendered, { status: 'signedOut' });
+    expect(fake.store.size).toBe(0);
+    expect(google.signOut).toHaveBeenCalledTimes(1);
+    expect(google.revokeAccess).not.toHaveBeenCalled();
+  });
+
+  it('signs out without deleting when GET /me for the email gets a 401', async () => {
+    const rendered = await renderWithoutUser();
+    fake.routes['GET /me'] = { status: 401 };
+
+    await act(async () => {
+      await expect(rendered.result.current.deleteAccount()).rejects.toThrow();
+    });
+
+    await expectState(rendered, { status: 'signedOut' });
+    expect(fake.calls).not.toContain('DELETE /me');
+    expect(fake.store.size).toBe(0);
+    expect(google.signOut).toHaveBeenCalledTimes(1);
+    expect(google.revokeAccess).not.toHaveBeenCalled();
+  });
+
+  it('still revokes when another call gets a 401 while the delete succeeds', async () => {
+    const rendered = await renderSignedIn();
+    const respond = holdBack('DELETE /me');
+    fake.routes['GET /a'] = { status: 401 };
+    let deletion: Promise<void> = Promise.resolve();
+
+    await act(async () => {
+      deletion = rendered.result.current.deleteAccount();
+      await apiRequest('/a', { token: 't' }).catch(() => undefined);
+    });
+    await expectState(rendered, { status: 'signedOut' });
+
+    await respond({ status: 204 });
+    await act(() => deletion);
+
+    expect(google.revokeAccess).toHaveBeenCalledWith('a@b.c');
+    expect(fake.store.size).toBe(0);
   });
 
   it('does nothing without a session', async () => {

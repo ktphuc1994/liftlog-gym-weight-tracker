@@ -1,5 +1,5 @@
 // Shared setup of the AuthProvider tests: in-memory secure storage, fake API and AppState.
-// Each test file declares its own `jest.mock` calls for `expo-secure-store` and `./googleSignIn`.
+// Each test file declares its own `jest.mock` calls for `expo-secure-store` and `src/auth/googleSignIn`.
 import { renderHook, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { AppState, type AppStateStatus } from 'react-native';
@@ -25,7 +25,7 @@ export type Route = { status: number; body?: unknown } | 'offline';
 export const fake = {
   store: new Map<string, string>(),
   /** Answers by `"METHOD /path"`; anything else gets a 204. */
-  routes: {} as Record<string, Route>,
+  routes: {} as Record<string, Route | Promise<Route>>,
   calls: [] as string[],
   onAppState: (_state: AppStateStatus) => {},
   removeAppStateListener: jest.fn(),
@@ -55,7 +55,8 @@ export function setupFakes() {
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       const key = `${init?.method} ${String(url).replace('http://api.test', '')}`;
       fake.calls.push(key);
-      const route = fake.routes[key] ?? { status: 204 };
+      // A test holds a response back by giving a promise as the route.
+      const route = await (fake.routes[key] ?? { status: 204 });
       if (route === 'offline') throw new TypeError('Network request failed');
       return {
         status: route.status,
@@ -66,18 +67,22 @@ export function setupFakes() {
   });
 }
 
+/** Puts the token `t` and the `cached` user into the fake storage. */
 export function storeSession() {
   fake.store.set(TOKEN, 't');
   fake.store.set(USER, JSON.stringify(cached));
 }
 
+/** Renders `useAuth` inside a real `AuthProvider`. */
 export function renderAuth() {
   return renderHook(() => useAuth(), { wrapper: AuthProvider });
 }
 
 export type Rendered = Awaited<ReturnType<typeof renderAuth>>;
 
+/** Waits until the auth state equals `state`. */
 export const expectState = (rendered: Rendered, state: object) =>
   waitFor(() => expect(rendered.result.current.state).toEqual(state));
 
+/** Counts the `GET /me` requests sent so far. */
 export const meCalls = () => fake.calls.filter((call) => call === 'GET /me').length;

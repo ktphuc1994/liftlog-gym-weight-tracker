@@ -2,7 +2,6 @@
 import {
   GoogleOneTapSignIn,
   isErrorWithCode,
-  isNoSavedCredentialFoundResponse,
   isSuccessResponse,
   statusCodes,
 } from 'react-native-nitro-google-signin';
@@ -53,8 +52,8 @@ function toFailure(error: unknown): GoogleSignInFailure {
 }
 
 /**
- * Signs in with a Google account, trying authorized accounts, then all accounts, then the
- * explicit "Sign in with Google" dialog.
+ * Signs in with the explicit "Sign in with Google" dialog, which offers all accounts on the device
+ * and "Add account". Meant to be started by a button press.
  *
  * @returns The ID token, or `cancelled` when the user closed a dialog.
  * @throws {@link GoogleSignInFailure} when no ID token could be obtained.
@@ -63,13 +62,7 @@ export async function signIn(): Promise<GoogleSignInResult> {
   try {
     configure();
     await GoogleOneTapSignIn.checkPlayServices();
-    let response = await GoogleOneTapSignIn.signIn();
-    if (isNoSavedCredentialFoundResponse(response)) {
-      response = await GoogleOneTapSignIn.createAccount();
-    }
-    if (isNoSavedCredentialFoundResponse(response)) {
-      response = await GoogleOneTapSignIn.presentExplicitSignIn();
-    }
+    const response = await GoogleOneTapSignIn.presentExplicitSignIn();
     if (response.type === 'cancelled') return { type: 'cancelled' };
     if (!isSuccessResponse(response) || !response.data.idToken) {
       throw new GoogleSignInFailure(GOOGLE_SIGN_IN_MESSAGES.failed);

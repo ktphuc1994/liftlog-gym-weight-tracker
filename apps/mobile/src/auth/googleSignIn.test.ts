@@ -11,7 +11,6 @@ jest.mock('react-native-nitro-google-signin', () => ({
     revokeAccess: jest.fn(),
   },
   isSuccessResponse: (r: { type: string; data: unknown }) => r.type === 'success' && !!r.data,
-  isNoSavedCredentialFoundResponse: (r: { type: string }) => r.type === 'noSavedCredentialFound',
   isErrorWithCode: (e: { code?: unknown }) => typeof e?.code === 'string',
   statusCodes: {
     PLAY_SERVICES_NOT_AVAILABLE: 'PLAY_SERVICES_NOT_AVAILABLE',
@@ -37,8 +36,14 @@ beforeEach(() => {
 });
 
 describe('signIn', () => {
+  // The library's other sign-in calls list a restricted set of accounts, so they must stay unused.
+  afterEach(() => {
+    expect(google.signIn).not.toHaveBeenCalled();
+    expect(google.createAccount).not.toHaveBeenCalled();
+  });
+
   it('configures once with the Web client ID and returns the ID token', async () => {
-    google.signIn!.mockResolvedValue(success);
+    google.presentExplicitSignIn!.mockResolvedValue(success);
 
     await expect(wrapper.signIn()).resolves.toEqual({ type: 'success', idToken: 'id-token' });
     await wrapper.signIn();
@@ -46,62 +51,48 @@ describe('signIn', () => {
     expect(google.configure).toHaveBeenCalledTimes(1);
     expect(google.configure).toHaveBeenCalledWith({ webClientId: 'web-client-id' });
     expect(google.checkPlayServices).toHaveBeenCalledTimes(2);
-    expect(google.createAccount).not.toHaveBeenCalled();
+    expect(google.presentExplicitSignIn).toHaveBeenCalledTimes(2);
   });
 
-  it('falls back to createAccount', async () => {
-    google.signIn!.mockResolvedValue(none);
-    google.createAccount!.mockResolvedValue(success);
+  it('returns cancelled when the user closes the dialog', async () => {
+    google.presentExplicitSignIn!.mockResolvedValue(cancelled);
 
-    await expect(wrapper.signIn()).resolves.toMatchObject({ type: 'success' });
+    await expect(wrapper.signIn()).resolves.toEqual({ type: 'cancelled' });
+  });
+
+  it.each([
+    ['no saved credential', none],
+    ['a success without ID token', { type: 'success', data: { idToken: '' } }],
+  ])('fails on %s', async (_label, response) => {
+    google.presentExplicitSignIn!.mockResolvedValue(response);
+
+    await expect(wrapper.signIn()).rejects.toMatchObject({
+      name: 'GoogleSignInFailure',
+      message: wrapper.GOOGLE_SIGN_IN_MESSAGES.failed,
+    });
+  });
+
+  it('does not open the dialog without Play services', async () => {
+    google.checkPlayServices!.mockRejectedValue(
+      Object.assign(new Error('native'), { code: 'PLAY_SERVICES_NOT_AVAILABLE' }),
+    );
+
+    await expect(wrapper.signIn()).rejects.toMatchObject({
+      message: wrapper.GOOGLE_SIGN_IN_MESSAGES.playServices,
+    });
     expect(google.presentExplicitSignIn).not.toHaveBeenCalled();
   });
 
-  it('falls back to the explicit dialog', async () => {
-    google.signIn!.mockResolvedValue(none);
-    google.createAccount!.mockResolvedValue(none);
-    google.presentExplicitSignIn!.mockResolvedValue(success);
-
-    await expect(wrapper.signIn()).resolves.toMatchObject({ type: 'success' });
-  });
-
   it.each([
-    ['signIn', []],
-    ['createAccount', ['signIn']],
-    ['presentExplicitSignIn', ['signIn', 'createAccount']],
-  ])('stops when the user cancels at %s', async (step, before) => {
-    before.forEach((name) => google[name]!.mockResolvedValue(none));
-    google[step]!.mockResolvedValue(cancelled);
-
-    await expect(wrapper.signIn()).resolves.toEqual({ type: 'cancelled' });
-    if (step === 'signIn') expect(google.createAccount).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['PLAY_SERVICES_NOT_AVAILABLE', 'playServices'],
     ['DEVELOPER_ERROR', 'notSetUp'],
     ['SOMETHING_NEW', 'failed'],
     [undefined, 'failed'],
   ] as const)('maps the error code %s', async (code, message) => {
-    google.checkPlayServices!.mockRejectedValue(Object.assign(new Error('native'), { code }));
+    google.presentExplicitSignIn!.mockRejectedValue(Object.assign(new Error('native'), { code }));
 
     await expect(wrapper.signIn()).rejects.toMatchObject({
       name: 'GoogleSignInFailure',
       message: wrapper.GOOGLE_SIGN_IN_MESSAGES[message],
-    });
-    expect(google.signIn).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['no credential at any step', none],
-    ['a success without ID token', { type: 'success', data: { idToken: '' } }],
-  ])('fails on %s', async (_label, response) => {
-    google.signIn!.mockResolvedValue(response);
-    google.createAccount!.mockResolvedValue(response);
-    google.presentExplicitSignIn!.mockResolvedValue(response);
-
-    await expect(wrapper.signIn()).rejects.toMatchObject({
-      message: wrapper.GOOGLE_SIGN_IN_MESSAGES.failed,
     });
   });
 });

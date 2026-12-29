@@ -1,6 +1,6 @@
 # Authentication mobile: guest mode and Google sign-in (apps/mobile)
 
-- **Status:** Approved
+- **Status:** Done
 - **Date:** 2026-12-22 (updated 2026-12-23 with dev answers: MQ-1..MQ-5 closed)
 - **Scope:** Let the user continue as a guest (device-only) or sign in with Google natively, keep the server session token in `expo-secure-store`, restore it on start, and offer sign out, sign out everywhere and delete account in `apps/mobile`.
 - **Repo:** `D:\my-projects\fastify-react-native-liftlog-gym-weight-tracker`, source `apps/mobile` (`@liftlog/mobile`), branch off `release/v1.0.0`
@@ -11,7 +11,7 @@
 ### Functional
 - **FR-1** First start (no token, no guest flag): Login screen with "Sign in with Google" and "Continue as guest".
 - **FR-2** "Continue as guest" stores a guest flag in `expo-secure-store` and opens Home in guest mode. Guest data stays on the device (no data storage yet; no `expo-sqlite` in this plan).
-- **FR-3** "Sign in with Google" uses `react-native-nitro-google-signin` (Android Credential Manager) configured with `webClientId = EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, sends the returned `idToken` to `POST /auth/google`, stores `token` and a minimal user snapshot (`id`, `email`, `displayName`, `avatarUrl`) in secure storage, removes the guest flag if set, and opens Home signed in. User cancel returns to Login silently.
+- **FR-3** "Sign in with Google" uses `react-native-nitro-google-signin` (Android Credential Manager, the explicit "Sign in with Google" dialog) configured with `webClientId = EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, sends the returned `idToken` to `POST /auth/google`, stores `token` and a minimal user snapshot (`id`, `email`, `displayName`, `avatarUrl`) in secure storage, removes the guest flag if set, and opens Home signed in. User cancel returns to Login silently.
 - **FR-4** On start with a stored token, Home opens signed in from the cached user snapshot right away, then `GET /me` checks the session: 200 → snapshot refreshed; 401 (any `code`) → token and snapshot cleared, Login; network failure or timeout → stay signed in with the snapshot and retry `GET /me` later (when the app returns to the foreground and after any other API call succeeds; no new package, MQ-6). Only a real 401 signs the user out (dev decision, MQ-2).
 - **FR-5** Home shows who is signed in (`displayName` or `email`, or "Guest"). Signed in: "Sign out" (`POST /auth/logout`), "Sign out of all devices" (`POST /auth/logout-all`), "Delete account" (confirm dialog, then `DELETE /me`). Guest: only a "Sign in with Google" button (same flow as Login; no account actions). Guest data merge stays in the later sync plan (dev decision, MQ-4).
 - **FR-6** Sign out and sign out of all devices clear the local token and snapshot even when the server call fails for any reason: network error, timeout, or any 4xx/5xx response (a session the server did not end then ends by idle timeout; dev decision, MQ-3). Delete account needs the email: when none is cached it calls `GET /me` first, and if that fails, `DELETE /me` is not sent. It clears only after a 204; on failure it shows an error and stays signed in. After sign out, sign out of all devices, delete account, or any 401 from the API: the token and cached user are removed, Google's local sign-in state is cleared (`GoogleOneTapSignIn.signOut()`, through the wrapper), and Login is shown. After a successful delete account, the wrapper calls `GoogleOneTapSignIn.revokeAccess(email)` instead (dev decision, 2026-12-28): it removes the library's stored email and profile and disconnects Lift Log from the Google account; a `revokeAccess` failure (e.g. offline) does not block the local clear or the return to Login.
@@ -121,14 +121,16 @@ stateDiagram-v2
 - `src/auth/googleSignIn.ts`: the only importer of `react-native-nitro-google-signin` (`signIn` → `{ type: 'success', idToken } | { type: 'cancelled' }`, `signOut`, `revokeAccess`; it calls `configure` on the first sign-in); the flow and error mapping are in the M2 wrapper notes.
 - `src/auth/AuthContext.tsx`: provider and hook.
 - `src/auth/sessionController.ts`: the session logic behind the provider (bootstrap, `GET /me` retry, sign-in, sign-out, delete), with storage writes run one after another.
-- `src/screens/LoginScreen.tsx`, `src/screens/HomeScreen.tsx`: loading/disabled state on buttons while a call runs; error text from `code`.
+- `src/screens/LoginScreen.tsx`, `src/screens/HomeScreen.tsx`: loading/disabled state on buttons while a call runs; error text from `code`. They share `src/screens/GoogleSignInButton.tsx` and `src/screens/useScreenAction.ts` (running action and last error).
+- `src/utils/errorMessages.ts` (error to user message) and `src/utils/identity.ts` (identity line).
 
 ### Component reuse
 | UI need | Existing | Decision | Scope |
 | --- | --- | --- | --- |
 | Splash while restoring the session | `src/screens/WelcomeScreen` | Reuse | Global |
-| Buttons | none (no UI library) | React Native `Pressable` / `Button` inside each screen | Module |
-No shared color declarations exist (styles are inline in `StyleSheet.create`); screens follow `WelcomeScreen` styles.
+| Buttons | none (no UI library) | React Native `Button` inside each screen | Module |
+| "Sign in with Google" button | none | `src/screens/GoogleSignInButton`, used by Login and Home | Module |
+Styles are inline in `StyleSheet.create`; Login and Home text uses the default colour (dev decision, 2026-12-29).
 
 ## Affected files
 | File | Change |
@@ -141,9 +143,11 @@ No shared color declarations exist (styles are inline in `StyleSheet.create`); s
 | `apps/mobile/src/api/client.ts`, `src/api/auth/{auth,auth.schemas}.ts` (+tests) | new |
 | `apps/mobile/src/auth/{storage,googleSignIn}.ts`, `AuthContext.tsx`, `sessionController.ts` (+tests) | new |
 | `apps/mobile/src/test/authTestHarness.ts` (shared provider test setup; `src/test/**` is excluded from coverage in `jest.config.js`) | new |
-| `apps/mobile/src/screens/LoginScreen.tsx`, `HomeScreen.tsx` (+tests) | new |
+| `apps/mobile/src/screens/LoginScreen.tsx`, `HomeScreen.tsx` (+tests), `GoogleSignInButton.tsx`, `useScreenAction.ts` | new |
+| `apps/mobile/src/utils/errorMessages.ts`, `identity.ts` (+tests) | new |
 | `apps/mobile/App.tsx` | `AuthProvider` + state switch |
-| `README.md`, `CLAUDE.md` | env vars wired; Expo Go cannot run sign-in; dev client rebuild |
+| `README.md`, `CLAUDE.md` | env vars wired; Expo Go cannot run the app; dev client rebuild |
+| `apps/mobile/package.json` | no `start:go` script (Expo Go cannot run the app) |
 
 ## Implementation steps
 
@@ -159,7 +163,7 @@ No shared color declarations exist (styles are inline in `StyleSheet.create`); s
 
 M1 notes (docs and installed package, 2026-12-28; docs root https://react-native-nitro-google-sign-in.github.io/docs):
 - Installed: `react-native-nitro-google-signin` 2.3.1, `react-native-nitro-modules` 0.37.2 (brings `nitro-core` 0.37.2), `expo-secure-store` 58.0.4; `expo` 58.1.5, `expo-dev-client` 58.0.23, `jest-expo` 58.0.18. `expo-doctor` 20/20.
-- Android: `signIn()` (authorized accounts) and `createAccount()` (all accounts) use Credential Manager `GetGoogleIdOption`; `presentExplicitSignIn()` uses `GetSignInWithGoogleOption`. All receive the configured ID as server client ID, so `aud` is the Web client ID (`/guide/usage`, `/setup/google-cloud`). The Android OAuth client is matched by package + SHA-1.
+- Android: `signIn()` (authorized accounts) and `createAccount()` (all accounts) use Credential Manager `GetGoogleIdOption`; `presentExplicitSignIn()` uses `GetSignInWithGoogleOption`. All receive the configured ID as server client ID, so `aud` is the Web client ID (`/guide/usage`, `/setup/google-cloud`). The Android OAuth client is matched by package + SHA-1. The app signs in with `presentExplicitSignIn()` only.
 - Config plugin: not listed. Android needs no plugin with an explicit `webClientId` and no `google-services.json` (`/setup/android`); autolinking registers both native packages. The installed `plugin/withNitroGoogleSignIn.js` does only iOS work without Firebase and throws without `iosUrlScheme`; `/setup/expo` asks for the plugin without saying it is iOS-only in that case. No Firebase.
 - API: `GoogleOneTapSignIn.configure / signIn / createAccount / presentExplicitSignIn` resolve `{ type: 'success' | 'noSavedCredentialFound' | 'cancelled', data }` (`data.idToken`, `data.user`); guards `isSuccessResponse`, `isNoSavedCredentialFoundResponse`, `isCancelledResponse`, `isErrorWithCode`; errors carry a `statusCodes` value (`/guide/api-reference`).
 - Nonce: generated per request when not configured; only a caller-configured nonce has to be checked by the backend (`/guide/usage`). The API does not check `nonce`.
@@ -177,7 +181,7 @@ M1 notes (docs and installed package, 2026-12-28; docs root https://react-native
 - API layout (dev decision, 2026-12-28): API code is grouped by resource (`src/api/<resource>/` with `<resource>.ts`, `<resource>.schemas.ts` and tests); the shared transport is `src/api/client.ts`. Imports name the real file (no `index.ts` barrels).
 - `POST /auth/logout`, `POST /auth/logout-all` and `DELETE /me` take no body, so the client sends no `content-type` header on them (Fastify answers 400 to `content-type: application/json` with an empty body).
 - Validation (dev decision, 2026-12-28): `zod` `^4.6.7` (same range as the API, added to `apps/mobile`) validates the public configuration and the API responses. `POST /auth/google` and `GET /me` must have the contract's fields and types, with ISO 8601 timestamps (`id` is read as any string; unknown fields are dropped); any other shape is `ApiError(200, 'HTTP_ERROR', 'Unexpected response')`. A cached user snapshot that does not match reads as no user. The user schema accepts any string in `providers` (dev decision, 2026-12-28): the app does not act on it, so a provider added to the API later does not make an older app version reject the user.
-- Google wrapper: `configure({ webClientId })` once (no `nonce`, scopes or offline access), then `checkPlayServices()`, `signIn()`; on `noSavedCredentialFound` call `createAccount()`, and if that also finds none, `presentExplicitSignIn()`. `cancelled` at any step is a result, not an error, and stops the flow. Map thrown `statusCodes` to user messages: `PLAY_SERVICES_NOT_AVAILABLE` (update Google Play services), `DEVELOPER_ERROR` (sign-in is not set up for this build), any other code or a final `noSavedCredentialFound` (sign-in failed, try again). `signOut()` failures (`SIGN_OUT_FAILED`) do not block local sign-out. The wrapper also exposes `revokeAccess(email)` for delete account; its failures (`REVOKE_ACCESS_FAILED`) do not block the local clear.
+- Google wrapper: `configure({ webClientId })` once (no `nonce`, scopes or offline access), then `checkPlayServices()`, `presentExplicitSignIn()` (the dialog offers all device accounts and "Add account"). `cancelled` is a result, not an error. Map thrown `statusCodes` to user messages: `PLAY_SERVICES_NOT_AVAILABLE` (update Google Play services), `DEVELOPER_ERROR` (sign-in is not set up for this build), any other code, `noSavedCredentialFound` or a success without ID token (sign-in failed, try again). `signOut()` failures (`SIGN_OUT_FAILED`) do not block local sign-out. The wrapper also exposes `revokeAccess(email)` for delete account; its failures (`REVOKE_ACCESS_FAILED`) do not block the local clear.
 - Reference while coding: the library's own agent notes in `node_modules/react-native-nitro-google-signin/skills/react-native-nitro-google-signin/` (`SKILL.md`, `reference.md`, `examples.md`) are read as docs; they are not installed as an agent skill (dev decision, 2026-12-28).
 - [x] `apps/mobile/.env.example`: replace "not read by any code yet" with what reads each variable (`src/config.ts`).
 - Configuration (dev decision, 2026-12-28): `getConfig()` reads and validates once on first use and keeps the result; a failed load keeps nothing. `App.tsx` makes the first call at start and shows the configuration error; `apiRequest` and the Google wrapper use `getConfig()`.
@@ -190,20 +194,33 @@ M1 notes (docs and installed package, 2026-12-28; docs root https://react-native
   - Unreadable secure storage at start shows Login and deletes nothing.
   - Clearing the session tries the token key and the user key once each, with no retry loop.
 - [x] `App.tsx` wraps in `AuthProvider` and switches screens; Login/Home are minimal placeholders until M3.
-- [x] Tests: config (present, missing, trailing slash, `getConfig` reads once and does not keep a failed load); response and snapshot schema rejections, unknown fields dropped; API client (200, 204, each error `code`, non-JSON error body, network failure, timeout, Authorization header set only with a token); auth API functions (paths, methods, bodies); storage wrapper with `expo-secure-store` mocked; google wrapper with the library mocked (success, each fallback step, cancel, Play Services missing, `DEVELOPER_ERROR`, other error); reducer transitions; provider bootstrap (no token, guest, token + snapshot + 200 refreshes snapshot, token + 401 clears storage, token + network error keeps signed in, retry on foreground and after another successful call, corrupt snapshot); sign out with network failure still clears; guest → Google success removes the guest flag.
+- [x] Tests: config (present, missing, trailing slash, `getConfig` reads once and does not keep a failed load); response and snapshot schema rejections, unknown fields dropped; API client (200, 204, each error `code`, non-JSON error body, network failure, timeout, Authorization header set only with a token); auth API functions (paths, methods, bodies); storage wrapper with `expo-secure-store` mocked; google wrapper with the library mocked (success, cancel, no credential, success without ID token, Play Services missing, `DEVELOPER_ERROR`, other error); reducer transitions; provider bootstrap (no token, guest, token + snapshot + 200 refreshes snapshot, token + 401 clears storage, token + network error keeps signed in, retry on foreground and after another successful call, corrupt snapshot); sign out with network failure still clears; guest → Google success removes the guest flag.
 - [x] **Verify:** `pnpm --filter @liftlog/mobile lint`; `typecheck`; `test:coverage` (≥ 80%); `npx expo export --platform android --output-dir dist`.
 **Done when:** the provider reaches the right state for every bootstrap case in tests.
 
 ### Phase M3 — Login, Home, sign out, delete account UI
-**Status:** Approved
-- [ ] `LoginScreen`: Google button (busy state, error text per `code`: `EMAIL_NOT_VERIFIED`, `GOOGLE_TOKEN_INVALID`, `UPSTREAM_UNAVAILABLE`, network), guest button.
-- [ ] `HomeScreen`: identity line; signed in: Sign out, Sign out of all devices, Delete account (`Alert.alert` confirm); guest: only "Sign in with Google"; Sign out / Sign out of all devices clear locally even on network failure (FR-6); Delete account clears only after 204, then calls the wrapper's `revokeAccess(email)` (failure does not block).
-- [ ] Docs: README mobile section (env vars, Expo Go limitation, dev client rebuild).
-- [ ] Tests (RNTL): each button, busy/disabled state, each error message, cancel, delete confirm and cancel, guest view.
-- [ ] Provider tests: a `GET /me` in flight during sign-out; a 401 arriving during delete account, including a 401 from the `GET /me` email lookup; `revokeAccess` runs only after `DELETE /me`.
-- [ ] `src/test/authTestHarness.ts`: one-line JSDoc on `storeSession`, `renderAuth`, `expectState`, `meCalls`; its header comment names `src/auth/googleSignIn` as the module to mock.
-- [ ] **Verify:** `pnpm --filter @liftlog/mobile lint`; `typecheck`; `test:coverage` (≥ 80%); in `apps/mobile`: `npx expo-doctor`, `npx expo export --platform android --output-dir dist`; `pnpm format:check`; manual device check AC-9 on the new dev client (dev; BLOCKED until confirmed → N/A (manual, dev-confirmed)).
+**Status:** Done
+**Verified:** 2026-12-29 dbc60efb57d689f8f1f008a6e98ed8b2edbc190c2dbee69a117fd879f7c14870 exclude=docs/plans/mobile/2026-12-22-auth-mobile.md
+**Manual check (dev-confirmed):** AC-9 (N/A, manual): on the device, guest, restart to Home as Guest, Google sign-in shows the identity, restart keeps the session, sign out to Login, delete account (Cancel then Delete) to Login, and after sign-out the sign-in dialog lists both device accounts, 2026-12-29
+- [x] `LoginScreen`: Google button (busy state, error text per `code`: `EMAIL_NOT_VERIFIED`, `GOOGLE_TOKEN_INVALID`, `UPSTREAM_UNAVAILABLE`, network), guest button.
+- [x] `HomeScreen`: identity line; signed in: Sign out, Sign out of all devices, Delete account (`Alert.alert` confirm); guest: only "Sign in with Google"; Sign out / Sign out of all devices clear locally even on network failure (FR-6); Delete account clears only after 204, then calls the wrapper's `revokeAccess(email)` (failure does not block).
+- [x] Docs: README mobile section (env vars, Expo Go limitation, dev client rebuild).
+- [x] Tests (RNTL): each button, busy/disabled state, each error message, cancel, delete confirm and cancel, guest view.
+- [x] Provider tests: a `GET /me` in flight during sign-out; a 401 arriving during delete account, including a 401 from the `GET /me` email lookup; `revokeAccess` runs only after `DELETE /me`.
+- [x] `src/test/authTestHarness.ts`: one-line JSDoc on `storeSession`, `renderAuth`, `expectState`, `meCalls`; its header comment names `src/auth/googleSignIn` as the module to mock.
+- [x] **Verify:** `pnpm --filter @liftlog/mobile lint`; `typecheck`; `test:coverage` (≥ 80%); in `apps/mobile`: `npx expo-doctor`, `npx expo export --platform android --output-dir dist`; `pnpm format:check`; manual device check AC-9 on the new dev client (dev; BLOCKED until confirmed → N/A (manual, dev-confirmed)).
 **Done when:** all automated checks pass and the dev confirms AC-9 on a device.
+
+M3 notes:
+- Sign-in uses `presentExplicitSignIn()` only (dev decision, 2026-12-29): the app starts sign-in only from the button, and `signIn()` lists only previously authorized accounts.
+- Screen texts confirmed by the dev (2026-12-29): the error, dialog, button, busy and identity texts in `src/utils/errorMessages.ts`, `src/utils/identity.ts` and the screens.
+- The `start:go` script is removed and the Expo Go lines in `CLAUDE.md` say the app runs only in the dev client (dev decision, 2026-12-29).
+- Error texts are in `src/utils/errorMessages.ts`. A Google sign-in failure shows its own message; any other API code gets the generic one. A failed delete shows the network text or the delete text.
+- While an action runs, every button of the screen is disabled. The pressed Google or account button shows a progress title; "Continue as guest" keeps its title.
+- The identity line is the display name, else the email, else "Signed in" (no cached user), or "Guest".
+- Dev decisions (2026-12-29): the error text on Login and Home is a polite live region (`accessibilityLiveRegion="polite"`, role `alert`); the README mobile section and the `CLAUDE.md` "Local mobile" row describe the `EXPO_PUBLIC_*` values (API URL for emulator and phone, Metro and EAS sources, web client ID in `GOOGLE_CLIENT_IDS`).
+
+**Automated checks passed:** 2026-12-29 dbc60efb57d689f8f1f008a6e98ed8b2edbc190c2dbee69a117fd879f7c14870 exclude=docs/plans/mobile/2026-12-22-auth-mobile.md
 
 ## Verification
 | Phase | Check | Command | Pass condition |
@@ -224,7 +241,9 @@ A phase is Tested/Done only when every required check is PASS, or N/A with a rea
 Dev actions, not agent steps.
 1. **OAuth consent screen** (Google Cloud project of the app): External; app name "Lift Log"; scopes `openid`, `email`, `profile`; while in Testing only listed test users can sign in, so add your accounts, and publish before a wider release (check the console's current requirements).
 2. **Web client** (type "Web application", no redirect URIs needed): its client ID goes to the API `GOOGLE_CLIENT_IDS` and to mobile `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`.
-3. **Android clients** (type "Android", package `com.khucthienphuc.liftlog`), one per signing certificate SHA-1: Play App Signing key (Play Console > App integrity); EAS upload key `liftlog-play-upload` (`eas credentials`); the key that signs the development build (often the same EAS keystore; if its SHA-1 equals the upload key, one client covers both). No client ID from these goes into the app.
+3. **Android clients** (type "Android", package `com.khucthienphuc.liftlog`): two are needed, one per signing certificate SHA-1. No client ID from these goes into the app.
+   - EAS keystore (upload key) SHA-1 (`eas credentials`), for EAS-installed APKs (`development`, `preview`).
+   - Play Console app signing key SHA-1 (Play Console > App integrity), for Play-installed builds.
 4. **Dev client**: after M1, `eas build -p android --profile development`, install, start Metro with `pnpm --filter @liftlog/mobile start:dev-client`. Expo Go cannot run Google sign-in.
 5. **Local API from the device**: `EXPO_PUBLIC_API_URL=http://10.0.2.2:3000` (emulator) or the PC's LAN IP (phone); the API plan runbook covers its `.env` and migrations.
 6. `DEVELOPER_ERROR` means an OAuth misconfiguration: wrong or missing SHA-1 or package name on the Android client, or a non-Web client ID in `webClientId`. A missing SHA-1 (typically Play App Signing on a Play build) can also appear as `cancelled` after picking an account, with no error.
